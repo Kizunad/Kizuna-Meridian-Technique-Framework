@@ -1309,6 +1309,28 @@ public final class TechniqueService {
         return outcome;
     }
 
+    /**
+     * 原版实体卸载回调登记过的实体，在服务器 tick 末尾收尾。卸载回调可能落在区块降级的
+     * DistanceManager.runAllUpdates 当中，那时向宿主重新 inspect 会读方块、同步载区块，嵌套更新使服务器崩溃，
+     * 所以 Fabric 装配只在回调里登记，取消挪到这里做。照常取消；宿主在同一回调里已撤销认领、取消提交不了时，
+     * 实体已离场，不再保留会话：结束通知照发，身体里遗留的施放由宿主下次装载时经 recoverOnLoad 清理。
+     */
+    public Optional<CastOutcome> cancelAfterUnload(UUID entityUuid) {
+        Optional<CastOutcome> outcome = cancelOnUnload(entityUuid);
+        Session session = sessions.get(entityUuid);
+        if (session != null && !session.processing && hosts.resolve(entityUuid).isEmpty()) {
+            if (session.endReason == null) {
+                session.endReason = TechniqueCastEndReason.UNLOADED;
+            }
+            if (session.terminationOutcome == null) {
+                session.terminationOutcome = cancellationOutcome(session.castId);
+            }
+            finishSession(entityUuid, session);
+            return Optional.of(session.terminationOutcome);
+        }
+        return outcome;
+    }
+
     public Optional<CastOutcome> cancelOnDisconnect(UUID entityUuid) {
         // 玩家下线沿用卸载语义；调用方应在撤销宿主访问前调用此入口。
         endStagger(Objects.requireNonNull(entityUuid));

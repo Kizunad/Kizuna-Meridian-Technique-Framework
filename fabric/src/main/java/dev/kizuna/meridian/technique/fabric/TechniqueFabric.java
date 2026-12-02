@@ -57,7 +57,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -113,6 +115,8 @@ public final class TechniqueFabric implements ModInitializer {
                 }
             });
     private TechniqueCatalogPlan catalogs;
+    /** 卸载回调登记、等服务器 tick 末尾统一取消的实体，按登记先后处理。 */
+    private final Set<UUID> pendingUnloads = new LinkedHashSet<>();
 
     public static TechniqueService service() {
         // 宿主和界面只在服务端主线程访问当前服务器服务，未启动时明确拒绝。
@@ -234,6 +238,7 @@ public final class TechniqueFabric implements ModInitializer {
 
     private void stop() {
         // 服务器销毁世界前取消活动，宿主可在仍有权限时写回清理活动。
+        pendingUnloads.clear();
         if (service != null) {
             TechniqueTissueEffects.suspendAll();
             service.shutdown();
@@ -244,6 +249,7 @@ public final class TechniqueFabric implements ModInitializer {
     private void tick(MinecraftServer server) {
         // TechniqueService 内部按已登记施放推进，不按毫秒创建定时任务；推进完再替玩家重试记着的按键。
         if (service != null) {
+            cancelUnloaded();
             service.tick();
             TechniqueInputBuffer.tick(server);
         }
@@ -260,9 +266,21 @@ public final class TechniqueFabric implements ModInitializer {
     }
 
     private void unload(Entity entity) {
-        // 跨维度等卸载也包含玩家；会话按施放身份去重，断线后重复卸载不会重发通知。
+        // 区块卸载的回调发在原版 DistanceManager.runAllUpdates 当中：这时向宿主重新 inspect 会读方块、
+        // 同步载区块，嵌套更新清空外层集合，服务器崩溃（生人 0c6abc0 那一次）。回调里只登记，
+        // 取消挪到本 tick 末尾、推进施放之前统一做，宿主事实在那时才可靠。
         if (service != null) {
-            service.cancelOnUnload(entity.getUUID());
+            pendingUnloads.add(entity.getUUID());
+        }
+    }
+
+    private void cancelUnloaded() {
+        // 跨维度等卸载也包含玩家；会话按施放身份去重，断线后重复卸载不会重发通知。
+        // 取消时的回调可能又登记新的卸载，先取出这一批再处理。
+        List<UUID> unloaded = List.copyOf(pendingUnloads);
+        pendingUnloads.clear();
+        for (UUID entityUuid : unloaded) {
+            service.cancelAfterUnload(entityUuid);
         }
     }
 

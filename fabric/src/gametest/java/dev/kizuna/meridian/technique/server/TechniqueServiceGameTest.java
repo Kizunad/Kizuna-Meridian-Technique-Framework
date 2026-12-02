@@ -16,6 +16,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefi
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueProgress;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueReference;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
@@ -119,6 +120,60 @@ public final class TechniqueServiceGameTest {
             assertCancelledWithoutRefund(context, prepared);
             context.assertTrue(service.cancelOnUnload(entityUuid).isEmpty(), "卸载事件没有移除会话");
             TechniqueGameTestHost.unbind(entityUuid);
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void unloadCallbackLeavesHostAloneUntilTickEnd(GameTestHelper context) {
+        // 区块降级时的卸载回调落在原版 runAllUpdates 当中，回调里不许重新采集宿主事实；取消在本 tick 末尾完成。
+        Prepared prepared = prepare(context);
+        UUID entityUuid = prepared.entity().getUUID();
+        TechniqueService service = TechniqueFabric.service();
+        service.learn(entityUuid, prepared.reference());
+        CastOutcome cast = service.cast(entityUuid, request(prepared.host().current(), "gametest_unload_defer"));
+        context.assertTrue(cast.getPhase() == CastPhase.WARMUP, "卸载测试未进入起手");
+        int inspectsBefore = prepared.host().inspectCalls;
+        ServerEntityEvents.ENTITY_UNLOAD.invoker().onUnload(prepared.entity(), context.getLevel());
+        context.assertTrue(prepared.host().inspectCalls == inspectsBefore,
+                "卸载回调里向宿主 inspect 了 " + (prepared.host().inspectCalls - inspectsBefore) + " 次");
+        context.assertTrue(TechniqueState.read(prepared.host().current()).hasActiveCast(),
+                "卸载回调里同步写了宿主身体");
+        context.runAfterDelay(EVENT_WAIT_TICKS, () -> {
+            assertCancelledWithoutRefund(context, prepared);
+            context.assertTrue(service.cancelOnUnload(entityUuid).isEmpty(), "tick 末尾没有收掉卸载实体的会话");
+            release(prepared);
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void unloadAfterHostRevokedEndsSessionAndLeavesRecovery(GameTestHelper context) {
+        // 宿主在同一卸载回调里撤销认领时，tick 末尾取消提交不了：会话照样结束并发结束通知，遗留施放交给装载时恢复。
+        Prepared prepared = prepare(context);
+        UUID entityUuid = prepared.entity().getUUID();
+        TechniqueService service = TechniqueFabric.service();
+        service.learn(entityUuid, prepared.reference());
+        CastOutcome cast = service.cast(entityUuid, request(prepared.host().current(), "gametest_unload_revoked"));
+        context.assertTrue(cast.getPhase() == CastPhase.WARMUP, "卸载测试未进入起手");
+        List<TechniqueCastEnded> ended = new ArrayList<>();
+        TechniqueFabric.CAST_ENDED.register(event -> {
+            if (event.entityUuid().equals(entityUuid)) {
+                ended.add(event);
+            }
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.invoker().onUnload(prepared.entity(), context.getLevel());
+        TechniqueGameTestHost.unbind(entityUuid);
+        context.runAfterDelay(EVENT_WAIT_TICKS, () -> {
+            context.assertTrue(service.cancelOnUnload(entityUuid).isEmpty(), "宿主撤销后会话没有结束");
+            context.assertTrue(ended.size() == 1 && ended.get(0).reason() == TechniqueCastEndReason.UNLOADED,
+                    "结束通知不对：" + ended);
+            context.assertTrue(TechniqueState.read(prepared.host().current()).hasActiveCast(),
+                    "宿主已撤销却仍写了身体");
+            service.recoverOnLoad(entityUuid, prepared.host());
+            context.assertTrue(!TechniqueState.read(prepared.host().current()).hasActiveCast(),
+                    "装载恢复没有清掉遗留施放");
+            prepared.entity().discard();
             context.succeed();
         });
     }

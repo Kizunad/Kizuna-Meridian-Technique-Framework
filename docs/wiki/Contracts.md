@@ -376,9 +376,9 @@ Framework 的标签是开放字符串，没有标签注册或模板枚举 API。
 `Presentation.sound_id=4` 已废弃：字段号保留，目录里必须为空，非空即拒绝。声音一律用 `SoundCue` 声明，
 不存在两套声音声明。
 
-合法但不在服务端声音注册表里的 ID，例如纯数据功法书在自己的 `assets/<ns>/sounds.json` 里声明的事件，
-在服务器启动、目录合并后各记一行 WARN。播放时以 `Holder.direct(SoundEvent.createVariableRangeEvent(id))` 直接下发，
-客户端有该资源就能听到。
+服务器启动时按合并后的目录，对每个未在服务端声音注册表中登记的合法 ID 记一行 DEBUG。
+这类 ID 可只在客户端的 `assets/<ns>/sounds.json` 中声明；未注册不代表缺少资源。
+播放时以 `Holder.direct(SoundEvent.createVariableRangeEvent(id))` 直接下发，客户端有该资源就能听到。
 
 `TechniqueDefinition.follow_up` 由后式声明精确前式版本，最多 32 条，不重复、不自引且引用必须存在。
 `recovery_start_ratio` 必须为 `RATIO` [0, 1]；`after_recovery_millis` 显式为 [0, 86400000]；
@@ -748,7 +748,7 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 | `counters[].damage_multiplier` | RATIO，(0, 10] |
 | `counters[].sound_volume_multiplier` | RATIO，(0, 4]；省略为 1 |
 | `counters[].sound_pitch_offset` | RATIO，[-1.5, 1.5]；省略为 0 |
-| `hit_sound` | 锚点必须是 `TARGET`；省略不播。启动时的未注册声音告警也列它 |
+| `hit_sound` | 锚点必须是 `TARGET`；省略不播。未在服务端注册的 ID 也纳入启动时的 DEBUG 记录 |
 
 一式最多一个附行效果。附行不生成 `EffectIntent`，宿主不必认识这个算子。
 

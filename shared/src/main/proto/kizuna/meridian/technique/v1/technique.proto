@@ -347,7 +347,7 @@ enum SoundAnchor {
 }
 // 原版声音事件的一次播放；类别固定为 PLAYERS，客户端不预测，施放者本人也只听服务端下发的一次。
 message SoundCue {
-  string sound_id = 1; // 命名空间声音事件 ID；可不在服务端注册表中，启动时记 WARN 并内联下发
+  string sound_id = 1; // 命名空间声音事件 ID；若未在服务端注册，启动时记 DEBUG，播放时内联下发
   Quantity volume = 2; // RATIO，(0, 4]；省略为 1
   Quantity pitch = 3; // RATIO，[0.5, 2]；省略为 1
   Quantity pitch_jitter = 4; // RATIO，[0, 0.5]；每次在 pitch ± jitter 内均匀取值，两端仍在 [0.5, 2]

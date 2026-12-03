@@ -210,7 +210,7 @@ public final class TechniqueFabric implements ModInitializer {
             }
             return EFFECT_HANDLER.invoker().onEffect(event);
         });
-        warnUnregisteredSounds(registry);
+        logInlineSoundIds(registry);
         service = created;
         SERVICE_STARTED.invoker().onServiceStarted(created);
         TechniqueVolumeSources.collect(server);
@@ -228,11 +228,11 @@ public final class TechniqueFabric implements ModInitializer {
         }
     }
 
-    private static void warnUnregisteredSounds(TechniqueRegistry registry) {
-        // 纯数据功法书可在客户端资源里声明声音事件；服务端注册表没有时只提示，播放时照常内联下发。
+    private static void logInlineSoundIds(TechniqueRegistry registry) {
+        // 声音可只在客户端资源里声明；未在服务端注册是正常的内联路径，仅供调试排查。
         Predicate<String> registered = id -> BuiltInRegistries.SOUND_EVENT.containsKey(Identifier.parse(id));
         for (String id : TechniqueSoundCues.unregistered(registry.definitions(), registered)) {
-            LOG.warn("功法目录引用的声音 {} 不在服务端声音注册表中，将以内联事件下发；客户端缺少该资源时无声", id);
+            LOG.debug("功法目录引用的声音 {} 不在服务端声音注册表中，将以内联事件下发；客户端缺少该资源时无声", id);
         }
     }
 

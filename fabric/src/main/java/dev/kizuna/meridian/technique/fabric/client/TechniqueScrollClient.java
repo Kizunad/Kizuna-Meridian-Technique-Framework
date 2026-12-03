@@ -26,6 +26,7 @@ public final class TechniqueScrollClient implements ClientModInitializer {
         TechniqueLeapClient.initialize();
         TechniqueStaggerClient.initialize();
         TechniqueHitFeelClient.initialize();
+        TechniqueStudyToast.initialize();
         TechniqueAimAssistClient.initialize();
         TechniqueCastStatusClient.initialize();
         TechniqueVolumeSourcesClient.initialize();

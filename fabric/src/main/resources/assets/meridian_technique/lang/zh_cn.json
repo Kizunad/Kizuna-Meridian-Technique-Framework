@@ -8,5 +8,14 @@
   "screen.meridian_technique.close_hint": "ESC / %s / %s / 点击纸外：合上；滚轮翻阅",
   "tooltip.meridian_technique.scroll.learn": "右键学习，学会后卷轴消耗",
   "tooltip.meridian_technique.scroll.innate": "天生之式须待自身通窍。窍未开，读罢仍可收卷。",
-  "help.meridian_technique.slots": "功法要放进槽位才能用：按 %s 打开工作台，在「修炼 → 功法配置」里把功法拖进槽位；再按 %s 进入战斗架势，按槽位键（默认是快捷栏的数字键）施放。"
+  "help.meridian_technique.slots": "功法要放进槽位才能用：按 %s 打开工作台，在「修炼 → 功法配置」里把功法拖进槽位；再按 %s 进入战斗架势，按槽位键（默认是快捷栏的数字键）施放。",
+  "screen.meridian_technique.studied.title": "研习有成",
+  "screen.meridian_technique.studied.generic.1": "气机走遍周身，方才那几处滞涩，竟不知不觉化开了。",
+  "screen.meridian_technique.studied.generic.2": "纸页虽已泛黄，字里行间却仍透着前人出招时的凌厉风声。",
+  "screen.meridian_technique.studied.generic.3": "收势站定之际，只觉周身筋骨轻快，举动间皆有余韵。",
+  "screen.meridian_technique.studied.generic.4": "原来那些繁复变化背后，不过是顺势而为、借势使力罢了。",
+  "screen.meridian_technique.studied.generic.5": "闭目再演，身子竟比心思动得还快，早已无需刻意去记。",
+  "screen.meridian_technique.studied.generic.6": "这卷残篇不知历经几手，今日总算在我掌心续上了断处。",
+  "screen.meridian_technique.studied.generic.7": "吐纳渐渐沉入丹田，胸中燥热褪去，只余满怀清朗。",
+  "screen.meridian_technique.studied.generic.8": "墨迹虽冷，字里意气却烫，仿佛有位前辈正站在眼前指点。"
 }

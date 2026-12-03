@@ -8,5 +8,14 @@
   "screen.meridian_technique.close_hint": "ESC / %s / %s / click outside to close; wheel to scroll",
   "tooltip.meridian_technique.scroll.learn": "Right-click to learn; the scroll is used up",
   "tooltip.meridian_technique.scroll.innate": "An innate art must awaken in the body. Until then, read and keep the scroll.",
-  "help.meridian_technique.slots": "A technique must sit in a slot before you can use it: press %s to open the workspace and drag it into a slot under Cultivation → Technique Setup; then press %s to enter combat stance and press the slot key (the hotbar number keys by default) to cast."
+  "help.meridian_technique.slots": "A technique must sit in a slot before you can use it: press %s to open the workspace and drag it into a slot under Cultivation → Technique Setup; then press %s to enter combat stance and press the slot key (the hotbar number keys by default) to cast.",
+  "screen.meridian_technique.studied.title": "A Lesson Settled",
+  "screen.meridian_technique.studied.generic.1": "As the qi coursed through my body, those stubborn knots dissolved on their own.",
+  "screen.meridian_technique.studied.generic.2": "Though the pages have yellowed, the fierce wind of a past master's strikes still lingers between the lines.",
+  "screen.meridian_technique.studied.generic.3": "Stepping back into stillness, my bones and sinews feel light, every movement carrying a lingering grace.",
+  "screen.meridian_technique.studied.generic.4": "Beneath all those intricate shifts lies nothing more than moving with the flow and borrowing strength.",
+  "screen.meridian_technique.studied.generic.5": "Closing my eyes to trace it again, my body moves faster than thought; there is no longer any need to memorize.",
+  "screen.meridian_technique.studied.generic.6": "Who knows how many hands this tattered scroll has passed through, yet today its broken thread is mended in my palms.",
+  "screen.meridian_technique.studied.generic.7": "My breathing settles deeper into my core; the restless heat in my chest fades, leaving only clarity.",
+  "screen.meridian_technique.studied.generic.8": "The ink has long turned cold, yet the spirit in the words still burns warm, as if an old master stands right before me offering guidance."
 }

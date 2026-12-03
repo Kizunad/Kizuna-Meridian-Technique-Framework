@@ -51,6 +51,9 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
     private boolean finished;
     private TechniqueScrollScreen shown;
     private boolean capturing;
+    private boolean closeInputsVerified;
+    private boolean toastCapturing;
+    private int toastFrames;
     private CompletableFuture<Void> reload;
 
     private record Scene(String name, String item, int scale, int scroll) { }
@@ -96,9 +99,13 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
                 return;
             }
             reload.join();
-            if (sceneIndex == SCENES.size()) {
+            if (toastCapturing) {
+                captureToast(client);
+                return;
+            }
+            if (sceneIndex == SCENES.size() && !closeInputsVerified) {
                 verifyCloseInputs(client);
-                finish(null);
+                closeInputsVerified = true;
                 return;
             }
             prepare(client, SCENES.get(sceneIndex));
@@ -185,6 +192,27 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
         buttonScreen.mouseClicked(press, false /* doubleClick */);
         buttonScreen.mouseReleased(press);
         assertClosed(client);
+        toastCapturing = true;
+        toastFrames = 0;
+    }
+
+    private void captureToast(Minecraft client) {
+        if (!TechniqueStudyToast.active() || ++toastFrames < SETTLE_FRAMES) {
+            return;
+        }
+        Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
+            Path file = SCREENS.resolve("study-toast.png");
+            try (image) {
+                image.writeToFile(file);
+            } catch (Exception failure) {
+                client.execute(() -> finish(failure.toString()));
+                return;
+            }
+            client.execute(() -> {
+                toastCapturing = false;
+                finish(null);
+            });
+        });
     }
 
     private static KeyEvent key(int keyCode) {
@@ -211,6 +239,9 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
         // 页面必须回到游戏，不能只是消费了事件但仍留在阅读页。
         if (client.gui.screen() != null) {
             throw new IllegalStateException("关闭输入未关闭卷轴页面");
+        }
+        if (!TechniqueStudyToast.active()) {
+            throw new IllegalStateException("关闭卷轴后没有研习完成横幅");
         }
         closeChecks++;
     }

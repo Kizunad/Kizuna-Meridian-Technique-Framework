@@ -41,6 +41,7 @@ final class TechniqueScrollScreen extends Screen {
     private Identifier background;
     private List<ContentRow> contentRows = List.of();
     private int scrollOffset;
+    private boolean announced;
 
     TechniqueScrollScreen(TechniqueScrollCatalog.Scroll scroll) {
         super(Component.translatable("screen.meridian_technique.scroll"));
@@ -58,6 +59,15 @@ final class TechniqueScrollScreen extends Screen {
     public boolean shouldCloseOnEsc() {
         // ESC 直接关闭只读界面，不发送任何服务端请求。
         return true;
+    }
+
+    @Override
+    public void onClose() {
+        if (!announced) {
+            announced = true;
+            TechniqueStudyToast.show(scroll);
+        }
+        super.onClose();
     }
 
     @Override
@@ -168,7 +178,6 @@ final class TechniqueScrollScreen extends Screen {
         // 名称、说明和数值共用目录投影，式之间留空行，正文不加粗。
         int textWidth = TechniqueScrollLayout.CONTENT.width();
         var rows = new ArrayList<ContentRow>();
-        appendWrapped(rows, Component.translatable("screen.meridian_technique.learned"), textWidth, BODY_COLOR);
         List<String> prerequisites = scroll.prerequisites();
         if (!prerequisites.isEmpty()) {
             Component label = Component.translatable("screen.meridian_technique.prerequisites")

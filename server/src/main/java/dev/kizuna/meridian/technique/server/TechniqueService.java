@@ -33,6 +33,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Unit;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,6 +69,8 @@ public final class TechniqueService {
     private final TechniqueCasting casting;
     private final Map<UUID, Session> sessions = new LinkedHashMap<>();
     private final Map<UUID, LifecycleCleanup> lifecycleCleanups = new LinkedHashMap<>();
+    /** 卸载回调登记那一刻各实体的会话，没有会话记 null；tick 末尾只收这一份。 */
+    private final Map<UUID, Session> sessionsAtUnload = new HashMap<>();
     private final List<Consumer<KnownChanged>> knownChangedListeners = new ArrayList<>();
     private final Map<StaggerKey, Long> staggerEnds = new LinkedHashMap<>();
     private final List<Consumer<StaggerChanged>> staggerListeners = new ArrayList<>();
@@ -1309,13 +1312,30 @@ public final class TechniqueService {
         return outcome;
     }
 
+    public void noteUnload(UUID entityUuid) {
+        // 卸载回调里只读会话表、不碰宿主：记下这一刻的会话，同一 tick 重复卸载以第一次为准。
+        if (!sessionsAtUnload.containsKey(Objects.requireNonNull(entityUuid))) {
+            sessionsAtUnload.put(entityUuid, sessions.get(entityUuid));
+        }
+    }
+
     /**
      * 原版实体卸载回调登记过的实体，在服务器 tick 末尾收尾。卸载回调可能落在区块降级的
      * DistanceManager.runAllUpdates 当中，那时向宿主重新 inspect 会读方块、同步载区块，嵌套更新使服务器崩溃，
-     * 所以 Fabric 装配只在回调里登记，取消挪到这里做。照常取消；宿主在同一回调里已撤销认领、取消提交不了时，
+     * 所以 Fabric 装配只在回调里登记，取消挪到这里做。只收登记那一刻的会话：同一 UUID 卸载后又换上新实体、
+     * 新起的一式不算。照常取消；宿主在同一回调里已撤销认领、取消提交不了时，
      * 实体已离场，不再保留会话：结束通知照发，身体里遗留的施放由宿主下次装载时经 recoverOnLoad 清理。
      */
     public Optional<CastOutcome> cancelAfterUnload(UUID entityUuid) {
+        boolean noted = sessionsAtUnload.containsKey(Objects.requireNonNull(entityUuid));
+        Session atUnload = sessionsAtUnload.remove(entityUuid);
+        Session current = sessions.get(entityUuid);
+        if (noted && current != null && current != atUnload) {
+            // 卸载以后同一 UUID 换了新实体、在同一 tick 又起了一式（玩家看完终末之诗重生、跨维度）：
+            // 那一式属于新实体，不取消；宿主路由和身体里的阻挡事实也都是新实体的，不作废、不清。
+            // 卸载时记下的旧会话已经不在会话表里，没有要收的。
+            return Optional.empty();
+        }
         Optional<CastOutcome> outcome = cancelOnUnload(entityUuid);
         Session session = sessions.get(entityUuid);
         if (session != null && !session.processing && hosts.resolve(entityUuid).isEmpty()) {
@@ -1454,6 +1474,7 @@ public final class TechniqueService {
             cancelOnUnload(entityUuid);
         }
         staggerEnds.clear();
+        sessionsAtUnload.clear();
         if (!sessions.isEmpty()) {
             throw new IllegalStateException("功法清理尚未完成，宿主不能提前撤销访问");
         }

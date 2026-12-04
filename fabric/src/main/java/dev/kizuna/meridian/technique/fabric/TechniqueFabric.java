@@ -270,6 +270,7 @@ public final class TechniqueFabric implements ModInitializer {
         // 同步载区块，嵌套更新清空外层集合，服务器崩溃（生人 0c6abc0 那一次）。回调里只登记，
         // 取消挪到本 tick 末尾、推进施放之前统一做，宿主事实在那时才可靠。
         if (service != null) {
+            service.noteUnload(entity.getUUID());
             pendingUnloads.add(entity.getUUID());
         }
     }

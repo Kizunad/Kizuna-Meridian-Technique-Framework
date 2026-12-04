@@ -167,6 +167,8 @@ Fabric GameTest 全部使用真实服务器启动的 `TechniqueFabric.service()`
 | 学会命令写进度、`KNOWN_CHANGED`、`known`、真实 tick 下发冲量与表现 START/STOP、收势 | `learnCommandPublishesKnownChangedAndTicksToFinish` |
 | 从公开服务入口写入僵直并打断起手，取消不退费且保留冷却 | `staggerInterruptCancels` |
 | 测试世界生成实体、施放、`discard` 触发 `ENTITY_UNLOAD` 后清动作和会话 | `discardTriggersEntityUnloadAndClearsSession` |
+| 卸载回调之后同一 UUID 在同一 tick 新起的一式，tick 末尾的卸载收尾不取消它 | `castStartedAfterUnloadInTheSameTickSurvives` |
+| 同一 UUID 换了新实体并起式、记下阻挡事实后，tick 末尾的卸载收尾不清新实体的阻挡事实、不取消施放 | `unloadCleanupLeavesTheNewEntityState` |
 | 学会命令拒绝目录外 ID 与权限不足，知识不变 | `learnCommandRejectsUnknownIdAndInsufficientPermission` |
 
 补充方案逐项落实：

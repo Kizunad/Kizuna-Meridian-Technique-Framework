@@ -148,6 +148,63 @@ public final class TechniqueServiceGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void castStartedAfterUnloadInTheSameTickSurvives(GameTestHelper context) {
+        // 玩家看完终末之诗重生、跨维度换实体：旧实体卸载，新实体同一 UUID 在同一 tick 又起一式；
+        // tick 末尾收尾只收卸载那一刻的会话，不能把新实体刚起的这一式也取消掉。
+        Prepared prepared = prepare(context);
+        UUID entityUuid = prepared.entity().getUUID();
+        TechniqueService service = TechniqueFabric.service();
+        service.learn(entityUuid, prepared.reference());
+        ServerEntityEvents.ENTITY_UNLOAD.invoker().onUnload(prepared.entity(), context.getLevel());
+        CastOutcome cast = service.cast(entityUuid, request(prepared.host().current(), "gametest_unload_then_cast"));
+        context.assertTrue(cast.getPhase() == CastPhase.WARMUP, "卸载后新起的一式未进入起手");
+        context.runAfterDelay(EVENT_WAIT_TICKS, () -> {
+            TechniqueProgress progress = TechniqueState.read(prepared.host().current());
+            context.assertTrue(progress.hasActiveCast()
+                            && progress.getActiveCast().getRequest().getCastId().equals("gametest_unload_then_cast"),
+                    "卸载以后新起的一式被 tick 末尾的卸载收尾取消了");
+            release(prepared);
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void unloadCleanupLeavesTheNewEntityState(GameTestHelper context) {
+        // 同一 UUID 换了新实体以后，tick 末尾的卸载收尾不碰新实体：它刚记下的阻挡事实不清，施放照常。
+        Prepared prepared = prepare(context, TechniqueGameTestHost.BLOCKED_COMBAT_ID);
+        TechniqueService service = TechniqueFabric.service();
+        UUID entityUuid = prepared.entity().getUUID();
+        service.learn(entityUuid, TechniqueGameTestHost.BLOCKED_COMBAT_VOLUME_ID);
+        MemoryHost host = prepared.host();
+        host.heldItems = HeldTechniqueFixtures.hands(
+                HeldTechniqueFixtures.durableItem("minecraft:iron_axe", HeldTechniqueFixtures.AXES),
+                HeldItem.getDefaultInstance());
+        TechniqueDefinition first = service.registry()
+                .findLatest(TechniqueGameTestHost.BLOCKED_COMBAT_ID)
+                .orElseThrow();
+        ServerEntityEvents.ENTITY_UNLOAD.invoker().onUnload(prepared.entity(), context.getLevel());
+        CastOutcome cast = service.cast(entityUuid, request(host.current(), "unload_new_entity_cast")
+                .toBuilder()
+                .setTechnique(TechniqueRegistry.reference(first))
+                .build());
+        context.assertTrue(cast.getPhase() == CastPhase.WARMUP, "卸载后新实体的一式未开始");
+        host.nowMillis = WINDOW_START;
+        context.assertTrue(service.recordBlockedAttack(entityUuid, "unload_new_entity_block",
+                BlockedAttackSource.SHIELD, host.nowMillis), "新实体的阻挡事实未写入");
+        context.runAfterDelay(EVENT_WAIT_TICKS, () -> {
+            TechniqueProgress progress = TechniqueState.read(host.current());
+            context.assertTrue(progress.hasBlockedAttack()
+                            && progress.getBlockedAttack().getEventId().equals("unload_new_entity_block"),
+                    "卸载收尾清掉了新实体的阻挡事实");
+            context.assertTrue(progress.hasActiveCast()
+                            && progress.getActiveCast().getRequest().getCastId().equals("unload_new_entity_cast"),
+                    "卸载收尾取消了新实体的施放");
+            release(prepared);
+            context.succeed();
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void unloadAfterHostRevokedEndsSessionAndLeavesRecovery(GameTestHelper context) {
         // 宿主在同一卸载回调里撤销认领时，tick 末尾取消提交不了：会话照样结束并发结束通知，遗留施放交给装载时恢复。
         Prepared prepared = prepare(context);

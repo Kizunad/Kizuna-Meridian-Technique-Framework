@@ -4,10 +4,13 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeShape;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /** 目标几何随每次打击读取实际朝向，敌我策略由实体宿主提供。 */
@@ -57,10 +60,7 @@ public final class TechniqueWorldTargets {
     private static LivingEntity aimed(LivingEntity actor, List<LivingEntity> nearby, double distance) {
         // 方块射线截断视线，避免击中墙后目标；实体碰撞取射线遇到的第一个。
         Vec3 start = actor.getEyePosition();
-        Vec3 end = start.add(actor.getViewVector(1).scale(distance));
-        var block = actor.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE, actor));
-        Vec3 limit = block.getLocation();
+        Vec3 limit = rayLimit(actor, distance);
         return nearby.stream()
                 .filter(target -> target.getBoundingBox().inflate(TARGET_MARGIN).clip(start, limit).isPresent())
                 .min(Comparator.comparingDouble(target -> target.getBoundingBox().inflate(TARGET_MARGIN)
@@ -77,16 +77,74 @@ public final class TechniqueWorldTargets {
         return inStrikeSector(actor, target.position(), strike, facingYaw);
     }
 
-    static boolean wouldStrike(LivingEntity actor, WeaponStrike strike, float facingYaw, LivingEntity target,
-                               Vec3 position) {
-        // 目标若还站在 position，这一击会不会打到他：单体看视线射线穿不穿过他挪过去的碰撞箱，扇区看距离和角度。
-        if (strike.getShape() != StrikeShape.SINGLE_TARGET) {
-            return inStrikeSector(actor, position, strike, facingYaw);
+    static boolean wouldStrike(LivingEntity actor, WeaponStrike strike, Predicate<LivingEntity> hostile,
+                               float facingYaw, LivingEntity target, Vec3 position) {
+        // 目标若站在 position，这一击会不会选上他，与 candidates 同一套规则：
+        // 先看挪过去的眼睛在不在视线里；单体击沿被方块截断的射线，谁更近谁先挨打；射线上没人才退回扇区。
+        if (!eligibleAt(actor, target, hostile, position)) {
+            return false;
         }
+        if (strike.getShape() == StrikeShape.SINGLE_TARGET) {
+            double distance = strike.getDistance().getValue();
+            Vec3 start = actor.getEyePosition();
+            Vec3 limit = rayLimit(actor, distance);
+            AABB moved = target.getBoundingBox().move(position.subtract(target.position())).inflate(TARGET_MARGIN);
+            Optional<Double> targetHit = hitDistance(moved, start, limit);
+            Optional<Double> otherHit = nearestOtherHit(actor, hostile, target, distance);
+            if (targetHit.isPresent() && otherHit.isPresent()) {
+                return targetHit.get() <= otherHit.get();
+            }
+            if (targetHit.isPresent() || otherHit.isPresent()) {
+                return targetHit.isPresent();
+            }
+        }
+        return inStrikeSector(actor, position, strike, facingYaw);
+    }
+
+    private static boolean eligibleAt(LivingEntity actor, LivingEntity target, Predicate<LivingEntity> hostile,
+                                      Vec3 position) {
+        // 与 eligible 相同，只是视线看挪到 position 后的眼睛：起点在墙后，这一击本来就选不上他。
+        if (target == actor || !target.isAlive() || target.isSpectator() || !hostile.test(target)) {
+            return false;
+        }
+        if (target instanceof ArmorStand stand && stand.isMarker()) {
+            return false;
+        }
+        Vec3 eye = position.add(0, target.getEyeHeight(), 0);
+        var sight = actor.level().clip(new ClipContext(actor.getEyePosition(), eye, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, actor));
+        return sight.getType() == HitResult.Type.MISS;
+    }
+
+    private static Vec3 rayLimit(LivingEntity actor, double distance) {
+        // 单体击的视线射线在第一块挡路的方块处截断。
         Vec3 start = actor.getEyePosition();
-        Vec3 end = start.add(actor.getViewVector(1).scale(strike.getDistance().getValue()));
-        var box = target.getBoundingBox().move(position.subtract(target.position())).inflate(TARGET_MARGIN);
-        return box.clip(start, end).isPresent();
+        Vec3 end = start.add(actor.getViewVector(1).scale(distance));
+        var block = actor.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, actor));
+        return block.getLocation();
+    }
+
+    private static Optional<Double> nearestOtherHit(LivingEntity actor, Predicate<LivingEntity> hostile,
+                                                    LivingEntity target, double distance) {
+        // 射线上其他合法目标里离眼睛最近的交点；有人更近，这一击就先落在他身上。
+        Vec3 start = actor.getEyePosition();
+        Vec3 limit = rayLimit(actor, distance);
+        List<LivingEntity> others = actor.level().getEntitiesOfClass(LivingEntity.class,
+                actor.getBoundingBox().inflate(distance), other -> other != target && eligible(actor, other, hostile));
+        Optional<Double> nearest = Optional.empty();
+        for (LivingEntity other : others) {
+            Optional<Double> hit = hitDistance(other.getBoundingBox().inflate(TARGET_MARGIN), start, limit);
+            if (hit.isPresent() && (nearest.isEmpty() || hit.get() < nearest.get())) {
+                nearest = hit;
+            }
+        }
+        return nearest;
+    }
+
+    private static Optional<Double> hitDistance(AABB box, Vec3 start, Vec3 limit) {
+        // 射线与碰撞箱的交点到眼睛的距离平方；不相交为空。
+        return box.clip(start, limit).map(point -> point.distanceToSqr(start));
     }
 
     private static boolean inStrikeSector(LivingEntity actor, Vec3 position, WeaponStrike strike, float facingYaw) {

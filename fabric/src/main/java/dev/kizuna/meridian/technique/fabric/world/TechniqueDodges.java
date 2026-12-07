@@ -68,12 +68,12 @@ public final class TechniqueDodges {
      * @param attacker  出这一击的人
      * @param effect    这一击的意图，用施放号查他是哪一刻起手的
      * @param hostile   出击者宿主的敌我谓词，闪避者必须是他的合法敌手
-     * @param wouldHit  某人若还站在给定位置，这一击会不会打到他
+     * @param wouldHit  某人若站在给定位置，这一击会不会选上他；须与这一击选人同一套规则
      * @param reached   这一击此刻实际够得着的人；还在其中的不算躲开
      */
     public static void resolve(LivingEntity attacker, EffectIntent effect, Predicate<LivingEntity> hostile,
                                BiPredicate<LivingEntity, Vec3> wouldHit, Collection<LivingEntity> reached) {
-        // 起步不早于对方这次起手、落在两秒窗口内；起点在这一击里、现在已不在。
+        // 起步不早于对方这次起手、落在两秒窗口内；站在起点会被这一击选上，站在现位不会。
         if (steps.isEmpty() || !(attacker.level() instanceof ServerLevel level)) {
             return;
         }
@@ -90,12 +90,18 @@ public final class TechniqueDodges {
                 continue;
             }
             if (level.getEntity(entry.getKey()) instanceof LivingEntity evader && evader.isAlive()
-                    && hostile.test(evader) && !reached.contains(evader) && wouldHit.test(evader, step.origin())) {
+                    && hostile.test(evader) && evaded(evader, step.origin(), wouldHit, reached)) {
                 var fact = new TechniquePractice.Observation(evader.getUUID(), step.castId(), attacker.getUUID(),
                         TechniquePractice.Fact.STEP_EVADED);
                 TechniqueFabric.service().recordPractice(fact);
             }
         }
+    }
+
+    static boolean evaded(LivingEntity evader, Vec3 origin, BiPredicate<LivingEntity, Vec3> wouldHit,
+                          Collection<LivingEntity> reached) {
+        // 起点处会被这一击选上，现位不会，而且这一击确实没打到他；原地不动、换了位置仍在打击里的都不算。
+        return !reached.contains(evader) && wouldHit.test(evader, origin) && !wouldHit.test(evader, evader.position());
     }
 
     public static void clear() {

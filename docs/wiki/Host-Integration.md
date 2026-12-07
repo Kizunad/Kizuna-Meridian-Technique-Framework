@@ -727,7 +727,9 @@ Framework 的 `handleActivity`；内容包只维护 `status_benefit.tissue`、�
   再对打出这一击的施放报 `STRIKE_CAUGHT`。人体宿主用 `HumanPracticeFacts` 订阅伤害附属的受伤观察，玩家和生人共用。
 - **步法**：实体宿主执行冲量之前调 `TechniqueDodges.stepped(actor, effect)`，只登记开放练级的纯步法，记下起点和服务器刻。
   兵器执行器和肢击执行器每一击选完目标后调 `TechniqueDodges.resolve`：闪避者须是出击者的合法敌手，
-  起步不早于对方这次起手（按 `CastObserved` 记的起手刻）、在起步后两秒内，起点在这一击里、此刻已不在够得着的人里。
-  兵器单体击按视线射线穿不穿过他挪到起点的碰撞箱判断，扇区击按距离和角度。
+  起步不早于对方这次起手（按 `CastObserved` 记的起手刻）、在起步后两秒内；`wouldHit` 判他站在起点会被这一击选上、
+  站在现位不会，并且他不在这一击实际够得着的人里。兵器打击的 `wouldHit` 与选人同一套规则
+  （`TechniqueWorldTargets.wouldStrike`）：视线看挪过去的眼睛；单体击射线被方块截断，射线上更近的合法目标先挨打，
+  射线上没人才退回后备扇区。钉击（`pinned_drift`）只打钉住的人，不参与裁定。肢击执行器的 `wouldHit` 也须按它自己的选人规则判。
 
 事实都经 `recordPractice` 排队，下一次服务 `tick()` 才写身体；宿主可以在受伤结算或打击执行中直接调用。

@@ -141,10 +141,12 @@ public final class TechniqueWorldEffects {
                 .map(LivingEntity::getStringUUID)
                 .filter(selected::contains)
                 .toList();
-        if (!strike.getReleaseBoundArm() && !strike.getCutBoundArm()) {
+        // 钉击只打钉住的那一个人，扇区里其余的人本来就不在这一击里，不参与闪避裁定。
+        if (!strike.getReleaseBoundArm() && !strike.getCutBoundArm() && !strike.hasPinnedDrift()) {
             float facing = frozenFacing(hits);
             TechniqueDodges.resolve(actor, effect, hostile,
-                    (target, origin) -> TechniqueWorldTargets.wouldStrike(actor, strike, facing, target, origin),
+                    (target, origin) -> TechniqueWorldTargets.wouldStrike(actor, strike, hostile, facing, target,
+                            origin),
                     candidates);
         }
         var scope = new TechniqueStrikeScope.Strike(effect, data.stack(), struck, data.source());

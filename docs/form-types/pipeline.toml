@@ -1,0 +1,142 @@
+# 量产流水线的全局取值（规划 39 第 ③ 步骨架生成器 scripts/technique_card.py 读它）。
+#
+# 和 form_type_defaults.toml 的分工：那边是从现有目录回归出来的「中心和 σ」，这里是人定的规矩和换算。
+# 改了这里，凡是用流水线出的书重跑一次 `technique_card.py gen`，全部按新值重出。
+
+schema = 1
+
+# ── 威力 ─────────────────────────────────────────────
+# 12-02「功法不如原版攻击」之后 orch 定的起步标准（TECHNIQUE-STAMINA-BUFF-TASK.md 第二步第 3 条）：
+# 单次伤害至少是同兵器原版满蓄力普攻的 1.8 倍，收尾重招 2.5 倍以上。
+# 回归中心取自 11-29 的旧目录（加强以前），所以先整体乘 power_scale，再按定位兜底。
+# 体力批（wt-*-stamina）合并以后：重跑 form_types.py --write，把 power_scale 调回 1，floor 照实测改。
+[power]
+power_scale = 1.6
+# 每个打击目标的倍率下限，按式卡的 role。群体式按单人算，目标多时乘 group_per_target。
+floor = { "入门" = 1.8, "常规" = 1.9, "功能" = 1.8, "群体" = 1.8, "终式" = 2.5, "长控制" = 1.0 }
+# 目标上限 2 人每人 ×0.75，3 人及以上每人 ×0.6（规划 39 §2.2 的 0.7／0.5，加强后略放宽）。
+group_per_target = { "2" = 0.75, "3" = 0.6 }
+# 倍率取整到 0.05。
+round = 0.05
+
+# ── 代价：外功只耗体力 ───────────────────────────────
+# 用户 12-02：除真用真元的功法（五脏诀等）外，功法一律只耗体力（work）。流水线只收外功，所以没有真元代价这一栏。
+# 按定位给持剑臂三块肌肉每块的功率（W）和做功时长取「打击段」长度（剪辑的 impact_window），
+# 时长不足 min_seconds 的按 min_seconds 算。带位移（impulse）的式另给双腿六块肌肉一笔。
+# 量级先照《苇间剑谱》上卷（20 W × 0.17–0.30 秒）；体力批定了「满体力大招 4–6 次、小招 8–12 次」的实测功率后改这里。
+[work]
+min_seconds = 0.15
+arm_watts = { "入门" = 20, "常规" = 25, "功能" = 25, "群体" = 30, "终式" = 40, "长控制" = 25 }
+leg_watts = 60
+leg_seconds = 0.25
+
+# ── 境界门槛 ─────────────────────────────────────────
+# 代价不再收真元，境界只当学的门槛：游炁、真炁卷声明经脉槽 require_opened，并 learn_requires_open_meridians。
+[realm."凡人"]
+minimum_realm = "WANDERING_QI"
+meridians = []
+[realm."游炁"]
+minimum_realm = "WANDERING_QI"
+meridians = [{ id = "hand_meridians", tags = "human:hand_meridian", count = 1 }]
+[realm."真炁"]
+minimum_realm = "TRUE_QI"
+meridians = [{ id = "hand_meridians", tags = "human:hand_meridian", count = 2 },
+             { id = "foot_meridian", tags = "human:foot_meridian", count = 1 }]
+
+# ── 式型的打击形状缺省 ───────────────────────────────
+# 回归表只给距离中心；扇形角度、伤害类别按式型给。没列的式型用 default。
+[shape]
+default = { angle = 40, kind = "cutting" }
+thrust = { angle = 24, kind = "piercing" }
+shield_thrust = { angle = 24, kind = "piercing" }
+quiver_thrust = { angle = 20, kind = "piercing" }
+rising_cut = { angle = 50, kind = "cutting" }
+diagonal_cut = { angle = 60, kind = "cutting" }
+return_cut = { angle = 70, kind = "cutting" }
+double_cut = { angle = 40, kind = "cutting" }
+sweep = { angle = 180, kind = "cutting" }
+finale = { angle = 360, kind = "cutting" }
+weapon_bind = { angle = 40, kind = "cutting" }
+
+# 式卡里允许的偏离量（剪辑定了时刻，所以起手和占用不能再偏）。
+[deviation]
+with_clip = ["M", "冷却", "距离"]
+
+# 通用格挡（规划 34）全书只此一式：流水线不出持守式（guard 效果、AI_ROLE_GUARD），守的一式手做。
+[forbidden]
+types = ["held_guard"]
+
+# ── 目录字段开关 ─────────────────────────────────────
+# effects_fields：目录写不写 body_scaling（身体加成）和 weapon_strike.target_statuses（命中挂状态）。
+# 这两个字段是效果库（wt-technique-effects）新加的 proto 字段，Framework 主线没合之前写进目录会解析失败。
+# orch 12-03 定 B：缺省关，书先合；效果库合进主线后打开，把已合的书一次重生成、带上 body_scaling 再跑一轮测试。
+# 用户 12-03「每个动作需要考虑到身体素质本身加成」，0.1.1 前必须打开。关着时 body 仍校验、仍进生成稿。
+[catalog]
+effects_fields = false
+
+# ── 身体加成（用户 12-03：「每个动作需要考虑到身体素质本身加成」）──────────────
+# 每式按参与肌肉当下的力量、爆发、耐力缩放；目录字段是 body_scaling（效果库第 1 项定的格式），起手时冻结系数，
+# 现在缩放挂状态的强度和时长；伤害、击退等由体力窗口接同一个系数（EffectIntent.body_scale）。arm 读持剑臂槽、legs 读双腿槽，core 暂不读。
+# muscles：arm（持剑臂三块）、legs（双腿六块）、core（腰腹）；ability：force（力量）、burst（爆发）、endurance（耐力）；
+# range：加成系数上下限。式卡不写时按式型取下表，式型没列的取 default。
+[body]
+default = { muscles = ["arm"], ability = "force", range = [0.8, 1.3] }
+thrust = { muscles = ["arm"], ability = "burst", range = [0.8, 1.3] }
+quiver_thrust = { muscles = ["arm"], ability = "burst", range = [0.85, 1.2] }
+diagonal_cut = { muscles = ["arm", "core"], ability = "force", range = [0.8, 1.35] }
+rising_cut = { muscles = ["arm", "core"], ability = "force", range = [0.8, 1.3] }
+return_cut = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+sweep = { muscles = ["arm", "core", "legs"], ability = "force", range = [0.8, 1.35] }
+weapon_bind = { muscles = ["arm"], ability = "endurance", range = [0.85, 1.2] }
+finale = { muscles = ["arm", "core", "legs"], ability = "force", range = [0.75, 1.4] }
+# 带上步（lunge）的式另加 legs、爆发。
+lunge = { muscles = ["legs"], ability = "burst" }
+
+# ── 命中挂状态（效果库第 1 项，EFFECT-LIBRARY-TASK）──────────────────────
+# 式卡 statuses 只能引用这里列的状态 ID：都是模组初始化时从状态文件（fabric.mod.json 的 meridian_technique:statuses）
+# 登记的通用状态。新加状态：先写进某个模组的状态文件（StatusRegistry 文本 protobuf），再把 ID 加到这里。
+# 功法框架自带五个（Kizuna-Meridian-Technique-Framework/fabric/src/main/resources/data/meridian_technique/statuses.txtpb）。
+[statuses]
+known = [
+  "meridian_technique:acupoint_seal",   # 点穴：定身 3 秒，不叠
+  "meridian_technique:slow",            # 迟滞：强度 1 走六成，5 秒，叠 3 层
+  "meridian_technique:freeze",          # 冰封：定身加结霜 2.5 秒，不叠
+  "meridian_technique:poison",          # 中毒：每秒 0.5 HP，10 秒，叠 5 层，解药解
+  "meridian_technique:internal_injury", # 内伤：每两秒 0.25 HP，30 秒，叠 3 层（抽象内伤，伤处字段预留）
+]
+
+# ── 内功心法（buff 分支，orch 12-04）─────────────────────
+# 式型 buff、兵器族「内功」：耗本行真元（ATTRIBUTE_AT_LEAST_PHASE），不收体力；给自身一组肌肉挂 status_benefit 能力曲线。
+# 中心取唤魔者《五脏诀·养》五式（金臂、厚土、心火、归水、舒筋，11-29 目录）：
+#   时长 18–45 s 取中 24 s；真元 0.15–0.4 取中 0.3；冷却 = 时长 − 1.5~2 s，取 −2 s（曲线没完不能再起，真元是闸）；
+#   峰值：力量 1.2–1.25、爆发 1.2–1.4、耐力 1.5、恢复 3（只一个样本）；动作速度 tempo 现有目录没人用，
+#   orch 12-04 定游炁卷 1.15（比原版急迫 I 稍强），真炁卷以后再往上加（到时按卷境界分档）。
+# 式卡可偏「峰值」「时长」「真元」三样；峰值偏的是加成那一截（峰值 − 1）。
+[buff]
+deviation = ["峰值", "时长", "真元"]
+sigma = { "峰值" = 0.3, "时长" = 0.3, "真元" = 0.3 }
+duration_ms = 24000
+qi = 0.3
+cooldown_gap_ms = 2000
+ramp_ms = 2000
+fade_ms = 5000
+round_ms = 500
+qi_round = 0.05
+peak_round = 0.05
+recovery_min_ms = 500
+movement_speed_multiplier = 0.4
+peak = { strength = 1.25, burst = 1.3, endurance = 1.5, recovery = 3.0, tempo = 1.15 }
+peak_samples = { strength = 2, burst = 3, endurance = 1, recovery = 1, tempo = 0 }
+# 没有样本、但 orch 拍过板的中心：generated.md 不再报「拍的」。
+decided = ["tempo"]
+# 五行色取唤魔者同行状态的颜色，HUD 上一眼认得出是哪一行。
+colors = { metal = 13225686, earth = 12749381, fire = 14828843, water = 3108560, wood = 5219642 }
+
+# ── 拳掌（limb_strike 分支，orch 12-04）──────────────────
+# 书 kind = "fist" 写书级 arm_rules（忽略手持物、要不要着地、空手基础伤害），卷 family = "拳掌"。
+# 每式绑两臂六块、两腿六块（照袖手拳：拳从脚上发），两笔都收体力。功率按定位，照袖手拳三式：
+#   崩拳（入门）臂 66.67 W、腿 50 W；寸劲（功能）臂 100、腿 100；撩天（群体档的重手）臂 116.67、腿 100。
+# 秒数同兵器：发力段（到位 − 发力段起点），不足 min_seconds 取 min_seconds。
+[fist]
+arm_watts = { "入门" = 66.67, "常规" = 100, "功能" = 100, "群体" = 116.67, "终式" = 116.67, "长控制" = 100 }
+leg_watts = { "入门" = 50, "常规" = 100, "功能" = 100, "群体" = 100, "终式" = 100, "长控制" = 100 }

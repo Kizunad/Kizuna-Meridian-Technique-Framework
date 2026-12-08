@@ -1,0 +1,1832 @@
+#!/usr/bin/env python3
+"""式卡骨架生成器（规划 39 第 ③ 步，F3）：从一部书的式卡生成目录、伤害类型、标签、语言键、学卷声明、GameTest 和规格稿。
+
+一部书一个目录 `<内容仓>/docs/cards/<书>/`：`book.toml` 写书，`<卷>.card.toml` 每卷一份。格式见
+docs/form-types/card-format.md。数值从 form_type_defaults.toml（回归中心和 σ）与 pipeline.toml（规矩）换算，
+时刻从 PA 剪辑索引读，所以式卡里只写式型、定位、剪辑和「偏离」。
+
+    technique_card.py check <书目录>                     只校验式卡
+    technique_card.py gen   <书目录> [--pa PA仓] [--dry]  生成（幂等；已有的语言键值不动）
+    technique_card.py verify <书目录> [--pa PA仓] [--human 人体仓]
+                                                        结构检查：生成物和式卡一致、语言成对无占位、图标齐且不重样、
+                                                        剪辑主副手齐且时刻对得上、手别前缀已登记；有错退出 1
+    technique_card.py lore  <书目录> --out 稿.json        出给 Gemini 4 的事实材料并调 gemini-lore.py，
+                                                        回来的 JSON 用 `lore --apply 稿.json` 写进语言键
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import subprocess
+import sys
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+DEFAULTS = REPO / "docs/form-types/form_type_defaults.toml"
+TABLE = REPO / "docs/form-types/form_types.toml"
+PIPELINE = REPO / "docs/form-types/pipeline.toml"
+PA_DEFAULT = Path.home() / "Code/Kizuna-Players-Animation"
+HUMAN_DEFAULT = Path.home() / "Code/Kizuna-Meridian-Human-Addon"
+LORE_SCRIPT = Path.home() / "Code/Kizuna-remote-session/handoff/i5-c4-c8-work/gemini-lore.py"
+PLACEHOLDER = "⟦待写⟧"
+ROLES = ("入门", "常规", "功能", "群体", "终式", "长控制")
+REALMS = ("凡人", "游炁", "真炁")
+TIERS = ("快兵", "重兵")
+STUDIED_LINES = 4
+GENERATED = "由式卡生成（Kizuna-Meridian-Technique-Framework/scripts/technique_card.py gen），不要手改；改式卡后重跑"
+VOLUME_KEYS = ("", ".note")
+FORM_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "break_shield",
+               "two_hand", "lunge", "body", "deviation", "ai", "follow_up", "note", "name_hint", "statuses",
+               "element", "tissue", "peaks",
+               "arm", "knockback_kind", "lift_speed", "knockback_when_blocked", "penetration", "damage_type", "aim",
+               "interruptible", "twist"}
+# 拳掌（limb_strike 分支，12-04）：书写 kind = "fist" 和书级 arm_rules，卷 family = "拳掌"；只认这些字段。
+FIST = "拳掌"
+FIST_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "lunge", "deviation",
+               "ai", "follow_up", "note", "name_hint", "arm", "knockback_kind", "lift_speed", "knockback_when_blocked",
+               "penetration", "damage_type", "aim", "interruptible", "twist"}
+ARMS = ("FRONT_ARM", "REAR_ARM", "BOTH_ARMS")
+KNOCKBACK_KINDS = ("NONE", "PUSH", "SIDEWAYS", "TRIP", "DOWN", "LIFT")
+AIMS = ("torso", "head_neck")
+# 伤害之外的事（用户 12-05，FORMS-GAMEPLAY-TWIST-TASK.md；总表 handoff/i5-c4-c8-work/forms-twist/TABLE.md）。
+# 结算字段等 opus-effects 定；在那之前式卡只记总表那一行（类别、细分、效果事实稿、落点部位），check 核格式，
+# gen 写进生成稿，不进目录。书级 playstyle 写了，打人的式就每式都要有 twist。
+TWIST_KINDS = {"落点": (), "时机": ("截击", "加重"), "站位": ("逼退", "拉近", "拉开", "绊倒", "换位"), "接续": ()}
+TWIST_PARTS = ("头", "躯干", "臂", "腿")
+TWIST_FIELDS = {"kind", "sub", "effect", "part", "low", "high", "needs", "motion_change"}
+# 内功心法（buff 分支，12-04）：只认这几样；打击那一套字段写了就报错。
+INNER = "内功"
+BUFF_FIELDS = {"id", "type", "role", "clip", "deviation", "note", "name_hint", "element", "tissue", "peaks"}
+# 五行 → 经（左右各一条，ID <侧>_<经>_meridian）；脏不进槽，内功不收脏腑做功。
+ELEMENTS = {"metal": ("lung", "large_intestine"), "wood": ("liver", "gallbladder"), "water": ("kidney", "bladder"),
+            "fire": ("heart", "small_intestine"), "earth": ("spleen", "stomach")}
+ELEMENT_NAMES = {"metal": "金", "wood": "木", "water": "水", "fire": "火", "earth": "土"}
+TISSUES = {"arms": ("human:arm_muscle", "两臂", "Arm "), "legs": ("human:leg_muscle", "两腿", "Leg ")}
+PEAKS = ("strength", "burst", "endurance", "recovery", "tempo")
+PEAK_NAMES = {"strength": "力量", "burst": "爆发", "endurance": "耐力", "recovery": "恢复", "tempo": "动作速度"}
+STATUS_FIELDS = {"id", "strength", "duration_ms", "chance", "spares_mortals"}
+
+
+class CardError(Exception):
+    pass
+
+
+# ── 读式卡 ─────────────────────────────────────────────
+
+@dataclass
+class Form:
+    id: str
+    type: str
+    role: str
+    clip: str
+    targets: int = 1
+    angle: float | None = None
+    facing: float = 0
+    distance: float | None = None
+    knockback: float = 0
+    break_shield: bool = False
+    two_hand: float | None = None
+    lunge: dict | None = None
+    body: dict | None = None
+    deviation: list = field(default_factory=list)
+    ai: dict = field(default_factory=dict)
+    follow_up: list = field(default_factory=list)
+    note: str = ""
+    name_hint: str = ""
+    statuses: list = field(default_factory=list)
+    element: str = ""
+    tissue: str = ""
+    peaks: list = field(default_factory=list)
+    extra: set = field(default_factory=set)
+    arm: str = ""
+    knockback_kind: str = ""
+    lift_speed: float | None = None
+    knockback_when_blocked: bool = True
+    penetration: dict | None = None
+    damage_type: str = ""
+    aim: str = "torso"
+    interruptible: bool = True
+    twist: dict | None = None
+    limb: bool = False  # 卷 family = 拳掌 时由 load_volume 标上  # 式卡里写了的字段，内功式查「打击字段不许写」用
+
+    @property
+    def inner(self):
+        return self.type == "buff"
+
+
+@dataclass
+class Volume:
+    id: str
+    order: int
+    realm: str
+    tier: str
+    family: str
+    prerequisite: str | None
+    forms: list
+    sources: list
+    path: Path
+
+
+@dataclass
+class Book:
+    dir: Path
+    repo: Path
+    namespace: str
+    id: str
+    weapon_tag: str
+    refusal_key: str
+    catalog: str
+    handed_prefix: object  # 一个前缀，或同命名空间的几个前缀（借几套剪辑时）
+    gametest: dict
+    humanoid: list
+    volumes: list
+    lore: str = ""
+    weapon_items: list = None
+    strike_kind: str = ""
+    injury_kind: str = "CUTTING"
+    kind: str = "weapon"  # weapon：兵器书；inner：内功心法；fist：拳掌（不握兵器、不分手、书级 arm_rules）
+    arm_rules: dict = None
+    playstyle: str = ""  # 一部书的打法特点（总表卡首那一句）
+
+    @property
+    def inner(self):
+        return self.kind == "inner"
+
+    @property
+    def fist(self):
+        return self.kind == "fist"
+
+    @property
+    def presentation_namespace(self):
+        return self.prefixes[0].split(":", 1)[0] if self.prefixes else self.namespace
+
+    @property
+    def prefixes(self):
+        if not self.handed_prefix:
+            return []
+        return [self.handed_prefix] if isinstance(self.handed_prefix, str) else list(self.handed_prefix)
+
+    def full(self, path):
+        return f"{self.namespace}:{path}"
+
+
+def load_book(directory):
+    directory = Path(directory).resolve()
+    head = tomllib.loads((directory / "book.toml").read_text(encoding="utf-8"))
+    repo = directory.parents[2] if directory.parent.name == "cards" else Path(head["repo"])
+    kind = head.get("kind", "weapon")
+    if kind not in ("weapon", "inner", "fist"):
+        raise CardError("book.toml 的 kind 应为 weapon、inner 或 fist")
+    if kind == "fist" and "arm_rules" not in head:
+        raise CardError("拳掌书要写 arm_rules = { require_grounded = …, base_damage = … }")
+    required = ("namespace", "book", "gametest") if kind in ("inner", "fist") else (
+        "namespace", "book", "weapon_tag", "refusal_key", "handed_prefix", "gametest")
+    for key in required:
+        if key not in head:
+            raise CardError(f"book.toml 缺 {key}")
+    book = Book(directory, repo, head["namespace"], head["book"], head.get("weapon_tag", ""), head.get("refusal_key", ""),
+                head.get("catalog", f"data/{head['namespace']}/{head['book']}.txtpb"), head.get("handed_prefix", []),
+                head["gametest"], head.get("humanoid", []), [], head.get("lore", ""),
+                head.get("weapon_items", []), head.get("strike_kind", ""), head.get("injury_kind", "CUTTING"), kind,
+                head.get("arm_rules"), head.get("playstyle", ""))
+    for path in sorted(directory.glob("*.card.toml")):
+        book.volumes.append(load_volume(path))
+    book.volumes.sort(key=lambda v: v.order)
+    if not book.volumes:
+        raise CardError(f"{directory} 下没有 *.card.toml")
+    return book
+
+
+def load_volume(path):
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    where = path.name
+    for key in ("volume", "order", "realm", "tier", "family", "forms"):
+        if key not in data:
+            raise CardError(f"{where} 缺 {key}")
+    if data["realm"] not in REALMS:
+        raise CardError(f"{where} realm 应为 {REALMS}")
+    if data["tier"] not in TIERS:
+        raise CardError(f"{where} tier 应为 {TIERS}")
+    forms = []
+    for raw in data["forms"]:
+        unknown = set(raw) - FORM_FIELDS
+        if unknown:
+            raise CardError(f"{where} 式 {raw.get('id')} 有不认得的字段 {sorted(unknown)}")
+        for key in ("id", "type", "clip"):
+            if key not in raw:
+                raise CardError(f"{where} 有一式缺 {key}")
+        role = raw.get("role", "常规")
+        if role not in ROLES:
+            raise CardError(f"{where} 式 {raw['id']} 的 role 应为 {ROLES}")
+        forms.append(Form(raw["id"], raw["type"], role, raw["clip"], raw.get("targets", 1), raw.get("angle"),
+                          raw.get("facing", 0), raw.get("distance"), raw.get("knockback", 0),
+                          raw.get("break_shield", False), raw.get("two_hand"), raw.get("lunge"), raw.get("body"),
+                          raw.get("deviation", []), raw.get("ai", {}), raw.get("follow_up", []), raw.get("note", ""),
+                          raw.get("name_hint", ""), raw.get("statuses", []), raw.get("element", ""),
+                          raw.get("tissue", ""), raw.get("peaks", []), set(raw), raw.get("arm", ""),
+                          raw.get("knockback_kind", ""), raw.get("lift_speed"), raw.get("knockback_when_blocked", True),
+                          raw.get("penetration"), raw.get("damage_type", ""), raw.get("aim", "torso"),
+                          raw.get("interruptible", True), raw.get("twist"), data["family"] == FIST))
+    sources = data.get("sources", [])
+    return Volume(data["volume"], data["order"], data["realm"], data["tier"], data["family"], data.get("prerequisite"),
+                  forms, sources, path)
+
+
+# ── 规矩和回归表 ───────────────────────────────────────
+
+@dataclass
+class Rules:
+    pipeline: dict
+    defaults: dict
+    table: dict
+
+    @classmethod
+    def load(cls):
+        return cls(tomllib.loads(PIPELINE.read_text(encoding="utf-8")),
+                   tomllib.loads(DEFAULTS.read_text(encoding="utf-8")),
+                   tomllib.loads(TABLE.read_text(encoding="utf-8")))
+
+    def band(self, tid, tier, quantity):
+        bands = self.defaults["types"][tid].get("bands", {})
+        for name in (tier, *[t for t in TIERS if t != tier]):
+            if name in bands and quantity in bands[name]:
+                return bands[name][quantity]["center"], name
+        raise CardError(f"式型 {tid} 没有 {quantity} 的中心")
+
+    def sigma(self, quantity):
+        return self.defaults["sigma"][quantity]
+
+    def hints(self, tid):
+        return dict(self.defaults["types"][tid].get("ai_hints", {}))
+
+
+BODY_MUSCLES = ("arm", "legs", "core")
+BODY_ABILITIES = ("force", "burst", "endurance")
+
+
+def body_of(form, rules):
+    """身体加成：式卡写了用式卡，没写按式型缺省；带上步的另加腿。返回 {muscles, abilities, range}。"""
+    table = rules.pipeline["body"]
+    base = form.body or table.get(form.type, table["default"])
+    muscles = list(base.get("muscles", []))
+    abilities = [base.get("ability")] if base.get("ability") else []
+    if form.lunge and not form.body:
+        for m in table["lunge"]["muscles"]:
+            if m not in muscles:
+                muscles.append(m)
+        if table["lunge"]["ability"] not in abilities:
+            abilities.append(table["lunge"]["ability"])
+    return {"muscles": muscles, "abilities": abilities, "range": list(base.get("range", []))}
+
+
+def status_errors(form, rules, where):
+    """命中挂状态：只能引用 pipeline.toml [statuses] 里登记过的状态 ID，字段和范围照 TargetStatus。"""
+    known = rules.pipeline["statuses"]["known"]
+    errors, seen = [], set()
+    if len(form.statuses) > 4:
+        errors.append(f"{where}：命中挂状态最多 4 条")
+    if form.statuses and not rules.pipeline.get("catalog", {}).get("effects_fields", False):
+        errors.append(f"{where}：命中挂状态要等效果库合进主线、pipeline.toml [catalog] effects_fields 打开后才能用")
+    for status in form.statuses:
+        unknown = set(status) - STATUS_FIELDS
+        sid = status.get("id")
+        if unknown:
+            errors.append(f"{where}：挂状态有不认得的字段 {sorted(unknown)}")
+        if sid not in known:
+            errors.append(f"{where}：挂状态 {sid} 没登记（可用 {sorted(known)}；新状态先写进模组的状态文件）")
+        if sid in seen:
+            errors.append(f"{where}：同一状态 {sid} 写了两条")
+        seen.add(sid)
+        if not 0 < status.get("strength", 1) <= 4:
+            errors.append(f"{where}：挂状态 {sid} 的 strength 要在 (0, 4]")
+        if not 0 <= status.get("duration_ms", 0) <= 300000:
+            errors.append(f"{where}：挂状态 {sid} 的 duration_ms 要在 [0, 300000]")
+        if not 0 < status.get("chance", 1) <= 1:
+            errors.append(f"{where}：挂状态 {sid} 的 chance 要在 (0, 1]")
+    return errors
+
+
+def check_book(book, rules):
+    """式卡本身对不对：式型、兵器族、偏离量名、补偿说明、承接引用、禁用式型、ID 不重。"""
+    errors = []
+    forbidden = set(rules.pipeline.get("forbidden", {}).get("types", []))
+    allowed = set(rules.pipeline["deviation"]["with_clip"])
+    ids = [f.id for v in book.volumes for f in v.forms]
+    for dup in {i for i in ids if ids.count(i) > 1}:
+        errors.append(f"式 ID 重复：{dup}")
+    volume_ids = {v.id for v in book.volumes}
+    for volume in book.volumes:
+        if (volume.family == INNER) != book.inner:
+            errors.append(f"{volume.id}：内功卷只能放在 kind = \"inner\" 的书里，兵器卷不能放进内功书")
+        if (volume.family == FIST) != book.fist:
+            errors.append(f"{volume.id}：拳掌卷只能放在 kind = \"fist\" 的书里（书级 arm_rules），别的卷不能放进拳掌书")
+        if volume.prerequisite and volume.prerequisite not in volume_ids:
+            errors.append(f"{volume.id} 的前置卷 {volume.prerequisite} 不在本书")
+        # 鬼市残本（orch 12-03）只登记「鬼市旧书摊」一条，是唯一不要两条来源的例外。
+        ghost = any(s.get("kind") == "ghost_market" for s in volume.sources)
+        if len(volume.sources) < (1 if ghost else 2):
+            errors.append(f"{volume.id} 来源不足两条（orch 12-03：每卷至少两条）")
+        for form in volume.forms:
+            where = f"{volume.id}/{form.id}"
+            spec = rules.table["types"].get(form.type)
+            if spec is None:
+                errors.append(f"{where}：式型 {form.type} 不在式型表")
+                continue
+            if form.type in forbidden:
+                errors.append(f"{where}：式型 {form.type} 不进流水线（通用格挡只此一式，守式手做）")
+            if volume.family not in spec["families"]:
+                errors.append(f"{where}：式型 {form.type} 没有 {volume.family} 族的动作，要走新族")
+            if form.inner:
+                errors += buff_errors(form, volume, rules, where)
+                continue
+            if form.limb:
+                errors += limb_errors(form, where)
+            for dev in form.deviation:
+                if dev.get("quantity") not in allowed:
+                    errors.append(f"{where}：偏离量 {dev.get('quantity')} 不认得或剪辑已定（可偏 {sorted(allowed)}）")
+                if abs(dev.get("sigma", 0)) > 2 and not dev.get("pays"):
+                    errors.append(f"{where}：偏离 {dev.get('quantity')} 超过 2σ 没写 pays")
+                if not dev.get("reason"):
+                    errors.append(f"{where}：偏离 {dev.get('quantity')} 没写 reason")
+            for link in form.follow_up:
+                if link.get("from") not in ids:
+                    errors.append(f"{where}：承接的前式 {link.get('from')} 不在本书")
+            body = body_of(form, rules)
+            if not body["muscles"] or not body["abilities"] or len(body["range"]) != 2:
+                errors.append(f"{where}：身体加成（body）不能空：要 muscles、ability、range 两个数")
+            elif set(body["muscles"]) - set(BODY_MUSCLES) or set(body["abilities"]) - set(BODY_ABILITIES):
+                errors.append(f"{where}：身体加成的部位应取 {BODY_MUSCLES}、能力取 {BODY_ABILITIES}")
+            elif not 0 < body["range"][0] <= 1 <= body["range"][1]:
+                errors.append(f"{where}：身体加成系数范围要包住 1")
+            errors += status_errors(form, rules, where)
+            if form.two_hand is not None:
+                # Framework 主线 TechniqueCombatEffects.validateDamageTypes：显式主副手伤害身份不能启用双手握持。
+                # 流水线每式都要显式身份（aim/torso、kind、off_hand、no_knockback 标签挂在它上面），所以双手先不进流水线。
+                errors.append(f"{where}：two_hand 不进流水线（Framework 主线不许显式主副手伤害身份配双手握持，开服即报错）")
+            if form.lunge and not 0 < form.lunge.get("distance", 0) <= 4:
+                errors.append(f"{where}：lunge.distance 要在 (0, 4] 格")
+            if volume.realm == "凡人" and (form.break_shield or form.lunge):
+                errors.append(f"{where}：凡人卷只收肌肉做功的单纯打击（规划 39 §2.2），破盾和位移放到游炁卷以上")
+            errors += twist_errors(form, book, where)
+    return errors
+
+
+def twist_errors(form, book, where):
+    """伤害之外的事：书写了 playstyle 就每个打人的式都要有，格式照总表。"""
+    twist = form.twist
+    if twist is None:
+        return [f"{where}：书写了 playstyle，打人的式要写 twist（总表 forms-twist/TABLE.md 那一行）"] if book.playstyle else []
+    if not book.playstyle:
+        return [f"{where}：写了 twist，book.toml 也要写 playstyle（一部书的打法特点）"]
+    errors = []
+    unknown = set(twist) - TWIST_FIELDS
+    if unknown:
+        errors.append(f"{where}：twist 有不认得的字段 {sorted(unknown)}")
+    kind = twist.get("kind")
+    if kind not in TWIST_KINDS:
+        return errors + [f"{where}：twist.kind 应为 {sorted(TWIST_KINDS)}"]
+    subs = TWIST_KINDS[kind]
+    if subs and twist.get("sub") not in subs:
+        errors.append(f"{where}：{kind}的 twist.sub 应为 {subs}")
+    if not subs and "sub" in twist:
+        errors.append(f"{where}：{kind}不分细类，别写 sub")
+    if not twist.get("effect"):
+        errors.append(f"{where}：twist.effect 要写效果（事实稿，待 Gemini）")
+    for key in ("part", "low", "high"):
+        if key in twist and twist[key] not in TWIST_PARTS:
+            errors.append(f"{where}：twist.{key} 应为 {TWIST_PARTS}")
+    if kind == "落点" and "part" not in twist:
+        errors.append(f"{where}：落点要写主部位 twist.part")
+    if kind == "接续" and not twist.get("needs"):
+        errors.append(f"{where}：接续要写 twist.needs（目标身上要有的状态）")
+    return errors
+
+
+def limb_errors(form, where):
+    """拳掌式：照 Framework TechniqueLimbStrikes 的开服校验先查一遍（单体 60°、击退方式和大小配套、掀起才有竖直速度）。"""
+    errors = []
+    stray = form.extra - FIST_FIELDS
+    if stray:
+        errors.append(f"{where}：拳掌式不收这些字段 {sorted(stray)}")
+    if form.arm not in ARMS:
+        errors.append(f"{where}：arm 应为 {ARMS}（前手、后手、双手）")
+    kind = limb_knockback_kind(form)
+    if kind not in KNOCKBACK_KINDS:
+        errors.append(f"{where}：knockback_kind 应为 {KNOCKBACK_KINDS}")
+    if kind == "LIFT":
+        if not form.lift_speed or not 0 < form.lift_speed <= 100:
+            errors.append(f"{where}：LIFT 要写 lift_speed，(0, 100] m/s")
+    else:
+        if form.lift_speed is not None:
+            errors.append(f"{where}：只有 LIFT 才写 lift_speed")
+        if (kind == "NONE") != (form.knockback == 0):
+            errors.append(f"{where}：knockback_kind NONE 配 knockback 0，别的方式要有正的 knockback")
+    if form.targets == 1 and form.angle not in (None, 60):
+        errors.append(f"{where}：单体肢击后备锥固定 60°，不写 angle")
+    if form.facing not in (0, 180):
+        errors.append(f"{where}：肢击只能打身前（facing 0）或身后（180）")
+    if form.aim not in AIMS:
+        errors.append(f"{where}：aim 应为 {AIMS}")
+    pen = form.penetration or {}
+    for key in pen:
+        if key not in ("organ_share", "armor_multiplier") or not 0 <= pen[key] <= 1:
+            errors.append(f"{where}：penetration 只认 organ_share、armor_multiplier，各在 [0, 1]")
+    return errors
+
+
+def limb_knockback_kind(form):
+    return form.knockback_kind or ("PUSH" if form.knockback else "NONE")
+
+
+def buff_errors(form, volume, rules, where):
+    """内功式：本行、组织、峰值种类；只许偏峰值、时长、真元；打击字段一概不许写。"""
+    errors = []
+    stray = form.extra - BUFF_FIELDS
+    if stray:
+        errors.append(f"{where}：内功式不收打击字段 {sorted(stray)}")
+    if volume.realm == "凡人":
+        errors.append(f"{where}：内功要开脉运真元，凡人卷不能放")
+    if form.element not in ELEMENTS:
+        errors.append(f"{where}：element 应为 {sorted(ELEMENTS)}（真元属性，也定走哪两条经）")
+    if form.tissue not in TISSUES:
+        errors.append(f"{where}：tissue 应为 {sorted(TISSUES)}")
+    if not form.peaks or set(form.peaks) - set(PEAKS) or len(set(form.peaks)) != len(form.peaks):
+        errors.append(f"{where}：peaks 应为 {PEAKS} 里不重复的一项或几项")
+    allowed = set(rules.pipeline["buff"]["deviation"])
+    for dev in form.deviation:
+        if dev.get("quantity") not in allowed:
+            errors.append(f"{where}：内功式只能偏 {sorted(allowed)}，不认得 {dev.get('quantity')}")
+        if abs(dev.get("sigma", 0)) > 2 and not dev.get("pays"):
+            errors.append(f"{where}：偏离 {dev.get('quantity')} 超过 2σ 没写 pays")
+        if not dev.get("reason"):
+            errors.append(f"{where}：偏离 {dev.get('quantity')} 没写 reason")
+    return errors
+
+
+# ── 剪辑时刻 ───────────────────────────────────────────
+
+def clip_index(pa):
+    index = json.loads((pa / "src/main/resources/assets/kizuna_players_animation/player_anim_index.json")
+                       .read_text(encoding="utf-8"))
+    return {entry["id"]: entry for entry in index["animations"]}
+
+
+def clip_lengths(pa, ids):
+    lengths = {}
+    base = pa / "src/main/resources/assets/kizuna_players_animation/animations"
+    for clip in ids:
+        path = base / f"{clip}.animation.json"
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            lengths[clip] = next(iter(data["animations"].values()))["animation_length"]
+    return lengths
+
+
+@dataclass
+class Timing:
+    warmup: int
+    recovery: int
+    strike_start: int
+
+    @property
+    def total(self):
+        return self.warmup + self.recovery
+
+
+def to_tick_ms(seconds):
+    return int(round(seconds * 20)) * 50
+
+
+def timing(clip, index, lengths):
+    if clip not in index or clip not in lengths:
+        raise CardError(f"PA 里没有剪辑 {clip}（先登记进 PA 树，或用 --pa 指向工作树）")
+    entry = index[clip]
+    window = entry.get("impact_window")
+    if not window and entry.get("phases"):
+        # 拳掌剪辑（袖手拳那批）多半没有 impact_window：取最后一段 phase 当发力段，末尾为到位。
+        last = entry["phases"][-1]
+        window = [last["start"], last["end"]] if isinstance(last, dict) else list(last)
+    if not window:
+        raise CardError(f"剪辑 {clip} 没有 impact_window 也没有 phases，读不出到位时刻")
+    hit = to_tick_ms(window[1])
+    total = to_tick_ms(lengths[clip])
+    start = int(math.floor(window[0] * 20)) * 50
+    return Timing(hit, max(total - hit, 50), min(start, hit))
+
+
+def phase_end(entry):
+    ends = []
+    for phase in entry.get("phases", []):
+        ends.append(phase["end"] if isinstance(phase, dict) else phase[1])
+    return max(ends) if ends else None
+
+
+def buff_timing(clip, index, lengths, rules):
+    """内功式没有到位窗：起手 = 剪辑最后一段 phase 的末尾（唤魔者五式都是这么对的），收势 = 剪辑长 − 起手。"""
+    if clip not in index or clip not in lengths:
+        raise CardError(f"PA 里没有剪辑 {clip}（先登记进 PA 树，或用 --pa 指向工作树）")
+    end = phase_end(index[clip])
+    if end is None:
+        raise CardError(f"剪辑 {clip} 没有 phases，读不出运功到位时刻")
+    warmup = to_tick_ms(end)
+    total = to_tick_ms(lengths[clip])
+    return Timing(warmup, max(total - warmup, rules.pipeline["buff"]["recovery_min_ms"]), warmup)
+
+
+# ── 数值 ───────────────────────────────────────────────
+
+def round_to(value, step):
+    return round(round(value / step) * step, 6)
+
+
+@dataclass
+class Numbers:
+    multiplier: float
+    cooldown: int
+    distance: float
+    angle: float
+    kind: str
+    work_seconds: float
+    arm_watts: float
+    notes: list
+
+
+def numbers(form, volume, clock, rules):
+    power = rules.pipeline["power"]
+    deviation = {d["quantity"]: d["sigma"] for d in form.deviation}
+    notes = []
+
+    def centered(quantity):
+        center, tier = rules.band(form.type, volume.tier, quantity)
+        if tier != volume.tier:
+            notes.append(f"{quantity} 中心借{tier}档")
+        return center * math.exp(rules.sigma(quantity) * deviation.get(quantity, 0))
+
+    multiplier = centered("M") * power["power_scale"]
+    if form.targets >= 3:
+        multiplier *= power["group_per_target"]["3"]
+    elif form.targets == 2:
+        multiplier *= power["group_per_target"]["2"]
+    floor = power["floor"][form.role]
+    if form.targets >= 2:
+        floor *= power["group_per_target"]["3" if form.targets >= 3 else "2"] / power["group_per_target"]["2"]
+    if multiplier < floor:
+        notes.append(f"倍率 {multiplier:.2f} 抬到下限 {floor:.2f}")
+        multiplier = floor
+    multiplier = round_to(multiplier, power["round"])
+    cooldown = int(round(centered("冷却") * 1000 / 250)) * 250
+    distance = form.distance if form.distance is not None else round(centered("距离"), 1)
+    shape = rules.pipeline["shape"].get(form.type, rules.pipeline["shape"]["default"])
+    angle = form.angle if form.angle is not None else shape["angle"]
+    work = rules.pipeline["work"]
+    seconds = max((clock.warmup - clock.strike_start) / 1000, work["min_seconds"])
+    watts = rules.pipeline["fist"]["arm_watts"][form.role] if form.limb else work["arm_watts"][form.role]
+    if form.limb:
+        angle = 60 if form.targets == 1 else angle  # 单体肢击后备锥固定 60°
+    return Numbers(multiplier, max(cooldown, 500), distance, angle, "blunt" if form.limb else shape["kind"],
+                   round(seconds, 3), watts, notes)
+
+
+@dataclass
+class BuffNumbers:
+    peaks: dict
+    duration: int
+    cooldown: int
+    qi: float
+    notes: list
+
+
+def buff_numbers(form, rules):
+    table = rules.pipeline["buff"]
+    deviation = {d["quantity"]: d["sigma"] for d in form.deviation}
+    sigma = table["sigma"]
+    notes = []
+
+    def scaled(quantity):
+        return math.exp(sigma[quantity] * deviation.get(quantity, 0))
+
+    peaks = {}
+    for peak in form.peaks:
+        bonus = (table["peak"][peak] - 1) * scaled("峰值")
+        peaks[peak] = round_to(1 + bonus, table["peak_round"])
+        if not table["peak_samples"].get(peak) and peak not in table.get("decided", []):
+            notes.append(f"{PEAK_NAMES[peak]}峰值中心没有现成样本（拍的 {num(table['peak'][peak])}）")
+    step = table["round_ms"]
+    duration = int(round(table["duration_ms"] * scaled("时长") / step)) * step
+    duration = max(duration, table["ramp_ms"] + table["fade_ms"] + step)
+    cooldown = max(duration - table["cooldown_gap_ms"], step)
+    qi = max(round_to(table["qi"] * scaled("真元"), table["qi_round"]), table["qi_round"])
+    return BuffNumbers(peaks, duration, cooldown, qi, notes)
+
+
+# ── 目录 ───────────────────────────────────────────────
+
+ARM_SLOT = """  slots {
+    id: "sword_arm"
+    module: TISSUE
+    tags: "human:arm_muscle"
+    minimum_count: 3
+    maximum_count: 3
+    relative_arm {
+      arm: WEAPON_ARM
+      left_module_ids: "left_biceps_brachii"
+      left_module_ids: "left_triceps_brachii"
+      left_module_ids: "left_brachioradialis"
+      right_module_ids: "right_biceps_brachii"
+      right_module_ids: "right_triceps_brachii"
+      right_module_ids: "right_brachioradialis"
+    }
+  }"""
+LEG_SLOT = """  slots {
+    id: "leg_muscles" module: TISSUE tags: "human:leg_muscle"
+    minimum_count: 6 maximum_count: 6
+  }"""
+
+
+def num(value):
+    text = f"{value:.3f}".rstrip("0").rstrip(".")
+    return text if text else "0"
+
+
+def hints_block(hints):
+    """把扁平的 ai_hints 字段路径写成 txtpb；未知字段原样按路径嵌套。"""
+    top, combat = [], []
+    units = {"distance": "METER", "millis": None}
+    defaults = {"minimum_distance": 0.0, "maximum_distance": 2.4, "maximum_hp_ratio": 1.0, "minimum_qi_ratio": 0.0,
+                "category_weight": 1.0}
+    merged = {**defaults, **hints}
+    for key in ("minimum_distance", "maximum_distance", "maximum_hp_ratio", "minimum_qi_ratio", "category_weight"):
+        unit = "METER" if key.endswith("distance") else "RATIO"
+        top.append(f"    {key} {{ value: {num(merged[key])} unit: {unit} }}")
+    for key, value in sorted(merged.items()):
+        if not key.startswith("combat."):
+            continue
+        name = key.split(".", 1)[1]
+        if name.endswith("_millis"):
+            combat.append(f"{name}: {int(value)}")
+        else:
+            unit = "METER" if "distance" in name else "NEWTON" if "force" in name else "RATIO"
+            combat.append(f"{name} {{ value: {num(value)} unit: {unit} }}")
+    lines = ["  ai_hints {", *top]
+    if combat:
+        lines.append("    combat { " + " ".join(combat) + " }")
+    lines.append("  }")
+    return "\n".join(lines)
+
+
+def form_hints(form, numbers_, rules):
+    hints = rules.hints(form.type)
+    hints["maximum_distance"] = min(hints.get("maximum_distance", numbers_.distance), numbers_.distance)
+    if form.facing and abs(form.facing) >= 90:
+        hints["combat.target_behind_weight"] = 6.0
+    if form.targets >= 2:
+        hints.setdefault("combat.surrounded_weight", 3.0)
+    if form.break_shield:
+        hints["combat.target_shielding_weight"] = 6.0
+    hints.update(form.ai)
+    return hints
+
+
+# 只为身体加成读腿：可选槽（伤了腿照样能出招，读到几块算几块），不收腿的体力。
+LEG_READ_SLOT = """  slots {
+    id: "leg_muscles" module: TISSUE tags: "human:leg_muscle"
+    minimum_count: 0 maximum_count: 6
+  }"""
+BODY_SLOTS = {"arm": "sword_arm", "legs": "leg_muscles"}
+BODY_ABILITY_ENUM = {"force": "STRENGTH", "burst": "BURST", "endurance": "ENDURANCE"}
+
+
+def effects_fields(rules):
+    """body_scaling、target_statuses 只在效果库合进 Framework 主线后才认（orch 12-03 定：开关缺省关，书先合）。"""
+    return bool(rules.pipeline.get("catalog", {}).get("effects_fields", False))
+
+
+def body_scaling(form, rules):
+    """式卡 body 落进目录 body_scaling：臂读持剑臂槽、腿读双腿槽；core 人体仓还没有躯干肌肉标签，先不读。
+    能力取第一项（式型缺省那项）；上步另加的爆发只多读腿，不另立系数。"""
+    body = body_of(form, rules)
+    slots = [BODY_SLOTS[m] for m in body["muscles"] if m in BODY_SLOTS]
+    ability = BODY_ABILITY_ENUM[body["abilities"][0]]
+    low, high = body["range"]
+    block = ["  body_scaling {"] + [f'    slot_ids: "{slot}"' for slot in slots] + [
+        f"    ability: {ability}", f"    minimum {{ value: {num(low)} unit: RATIO }}",
+        f"    maximum {{ value: {num(high)} unit: RATIO }}", "  }"]
+    return {"slots": slots, "block": "\n".join(block)}
+
+
+def target_status_lines(form):
+    """式卡 statuses 落进 weapon_strike.target_statuses；没写的字段照 proto 缺省（状态自己的时长、强度 1、必中）。"""
+    lines = []
+    for status in form.statuses:
+        lines.append("      target_statuses {")
+        lines.append(f'        status_id: "{status["id"]}"')
+        if "duration_ms" in status:
+            lines.append(f"        duration_millis: {status['duration_ms']}")
+        if "strength" in status:
+            lines.append(f"        strength {{ value: {num(status['strength'])} unit: RATIO }}")
+        if "chance" in status:
+            lines.append(f"        chance {{ value: {num(status['chance'])} unit: RATIO }}")
+        if status.get("spares_mortals"):
+            lines.append("        spares_mortals: true")
+        lines.append("      }")
+    return lines
+
+
+def definition(book, volume, form, clock, n, rules, text):
+    fid = book.full(form.id)
+    realm = rules.pipeline["realm"][volume.realm]
+    work = rules.pipeline["work"]
+    lines = ["definitions {", f'  id: "{fid}"', "  version: 1", "  category: ATTACK",
+             f"  minimum_realm: {realm['minimum_realm']}"]
+    if realm["meridians"]:
+        lines.append("  learn_requires_open_meridians: true")
+    lines.append(hints_block(form_hints(form, n, rules)))
+    for slot in realm["meridians"]:
+        lines.append("  slots {")
+        lines.append(f'    id: "{slot["id"]}" module: MERIDIAN tags: "{slot["tags"]}"')
+        lines.append(f'    minimum_count: {slot["count"]} maximum_count: {slot["count"]} require_opened: true')
+        lines.append("  }")
+    lines.append(ARM_SLOT)
+    effects = effects_fields(rules)
+    scaling = body_scaling(form, rules)
+    if form.lunge:
+        lines.append(LEG_SLOT)
+    elif effects and "leg_muscles" in scaling["slots"]:
+        lines.append(LEG_READ_SLOT)
+    if effects:
+        lines.append(scaling["block"])
+    lines.append("  cost {")
+    lines.append("    work {")
+    lines.append('      slot_id: "sword_arm"')
+    lines.append("      force { value: 0 unit: NEWTON }")
+    lines.append(f"      power {{ value: {num(n.arm_watts)} unit: WATT }}")
+    lines.append(f"      duration {{ value: {num(n.work_seconds)} unit: SECOND }}")
+    lines.append("    }")
+    if form.lunge:
+        lines.append('    work { slot_id: "leg_muscles" force { value: 0 unit: NEWTON }')
+        lines.append(f"      power {{ value: {num(work['leg_watts'])} unit: WATT }} "
+                     f"duration {{ value: {num(work['leg_seconds'])} unit: SECOND }} }}")
+    lines.append("  }")
+    if form.follow_up:
+        lines.append("  follow_up {")
+        for link in form.follow_up:
+            lines.append("    transitions {")
+            lines.append(f'      previous {{ id: "{book.full(link["from"])}" version: 1 }}')
+            lines.append(f"      recovery_start_ratio {{ value: {num(link.get('recovery_start_ratio', 0.5))} unit: RATIO }}")
+            lines.append(f"      after_recovery_millis: {link.get('after_recovery_millis', 500)}")
+            lines.append(f"      start_millis: {link['start_ms']}")
+            lines.append("    }")
+        lines.append("  }")
+    lines.append(f"  phases {{ warmup_millis: {clock.warmup} active_millis: 0 recovery_millis: {clock.recovery} "
+                 "interruptible_by_damage: true }")
+    lines.append(f"  cooldown_millis: {n.cooldown}")
+    lines.append("  effects {")
+    lines.append("    at_millis: 0")
+    lines.append(f'    presentation {{ id: "{book.presentation_namespace}:{form.clip}" duration: UNTIL_RECOVERY_END start_millis: 0 }}')
+    lines.append("  }")
+    if form.lunge:
+        direction = form.lunge.get("direction", "FORWARD")
+        speed = form.lunge.get("speed", 6)
+        lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
+                     f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
+                     f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
+    two_hand = form.two_hand is not None
+    lines += ["  effects {", f"    at_millis: {clock.warmup}", "    weapon_strike {", "      shape: SECTOR",
+              f"      distance {{ value: {num(n.distance)} unit: METER }}",
+              f"      angle {{ value: {num(n.angle)} unit: DEGREE }}",
+              f"      facing_offset {{ value: {num(form.facing)} unit: DEGREE }}",
+              f"      multiplier {{ value: {n.multiplier:.2f} unit: RATIO }}",
+              f"      maximum_targets: {form.targets}", f"      cast_target_limit: {form.targets}",
+              f"      knockback {{ value: {num(form.knockback)} unit: RATIO }}",
+              f"      can_two_hand: {'true' if two_hand else 'false'}",
+              f"      two_hand_multiplier {{ value: {num(form.two_hand or 1)} unit: RATIO }}",
+              f"      break_shield: {'true' if form.break_shield else 'false'}", "      last_strike: true",
+              "      durability_base: 1", f"      shield_cooldown_millis: {2000 if form.break_shield else 0}",
+              "      shield_break_millis: 0", f'      dedup_group: "{form.id}"',
+              f'      main_hand_damage_type_id: "{fid}_main_hand"', f'      off_hand_damage_type_id: "{fid}_off_hand"']
+    if effects:
+        lines += target_status_lines(form)
+    lines += ["    }", "  }"]
+    name = text.get(f"technique.{book.namespace}.{form.id}", PLACEHOLDER)
+    note = text.get(f"technique.{book.namespace}.{form.id}.note", PLACEHOLDER)
+    lines += ["  presentation {", f'    icon_id: "{fid}"', f"    display_name: {json.dumps(name, ensure_ascii=False)}",
+              f"    description: {json.dumps(note, ensure_ascii=False)}", "  }", "}"]
+    return "\n".join(lines)
+
+
+def buff_curve(n, rules):
+    table = rules.pipeline["buff"]
+    return [(0, 0), (table["ramp_ms"], 1), (n.duration - table["fade_ms"], 1), (n.duration, 0)]
+
+
+def buff_definition(book, volume, form, clock, n, rules, text):
+    """内功式：本行经（开脉）付真元，给一组肌肉挂能力曲线。照唤魔者《五脏诀·养》的写法，去掉脏腑做功（内功不耗体力）。"""
+    fid = book.full(form.id)
+    realm = rules.pipeline["realm"][volume.realm]
+    table = rules.pipeline["buff"]
+    tag, _, _ = TISSUES[form.tissue]
+    peaks = "\n".join(f"          {p}_peak {{ value: {num(n.peaks.get(p, 1))} unit: RATIO }}" for p in PEAKS)
+    curve = "\n".join(f"          curve {{ offset_millis: {t} value: {v} }}" for t, v in buff_curve(n, rules))
+    lines = ["definitions {", f'  id: "{fid}"', "  version: 1", "  category: BUFF",
+             f"  minimum_realm: {realm['minimum_realm']}", "  learn_requires_open_meridians: true",
+             f"  movement_speed_multiplier: {num(table['movement_speed_multiplier'])}",
+             "  slots {", '    id: "channels"', "    module: MERIDIAN", f'    tags: "human:meridian_{form.element}"',
+             "    minimum_count: 1", "    maximum_count: 4", "    require_opened: true", "  }",
+             "  slots {", '    id: "muscles"', "    module: TISSUE", f'    tags: "{tag}"',
+             "    minimum_count: 1", "    maximum_count: 16", "  }",
+             "  cost {", "    qi {", '      slot_id: "channels"', f'      attribute: "meridian:{form.element}"',
+             "      phase: FREE", "      matching: ATTRIBUTE_AT_LEAST_PHASE",
+             f"      amount {{ value: {num(n.qi)} unit: QI }}", "      distribution: BY_BALANCE", "    }", "  }",
+             f"  phases {{ warmup_millis: {clock.warmup} active_millis: 0 recovery_millis: {clock.recovery} "
+             "interruptible_by_damage: true }", f"  cooldown_millis: {n.cooldown}",
+             "  effects {", "    at_millis: 0",
+             f'    presentation {{ id: "{book.presentation_namespace}:{form.clip}" duration: UNTIL_RECOVERY_END start_millis: 0 }}',
+             "  }",
+             "  effects {", f"    at_millis: {clock.warmup}", "    status_benefit {", f'      id: "{fid}"',
+             f"      duration_millis: {n.duration}", f"      color_rgb: {table['colors'][form.element]}",
+             "      tissue {", "        modifiers {", '          slot_id: "muscles"', curve, peaks, "        }", "      }",
+             "    }", "  }",
+             # 准备式：照唤魔者，目标 12 格外、不在挨打时放。
+             "  ai_hints {", "    minimum_distance { value: 12 unit: METER }",
+             "    maximum_distance { value: 1024 unit: METER }", "    maximum_hp_ratio { value: 1 unit: RATIO }",
+             "    minimum_qi_ratio { value: 0 unit: RATIO }", "    category_weight { value: 0 unit: RATIO }",
+             "    support { role: AI_ROLE_PREPARE order: 1 }", "  }"]
+    name = text.get(f"technique.{book.namespace}.{form.id}", PLACEHOLDER)
+    note = text.get(f"technique.{book.namespace}.{form.id}.note", PLACEHOLDER)
+    lines += ["  presentation {", f'    icon_id: "{fid}"', f"    display_name: {json.dumps(name, ensure_ascii=False)}",
+              f"    description: {json.dumps(note, ensure_ascii=False)}", "  }", "}"]
+    return "\n".join(lines)
+
+
+FIST_ARM_SLOT = '  slots { id: "arm_muscles" module: TISSUE tags: "human:arm_muscle" minimum_count: 6 maximum_count: 6 }'
+FIST_LEG_SLOT = '  slots { id: "leg_muscles" module: TISSUE tags: "human:leg_muscle" minimum_count: 6 maximum_count: 6 }'
+
+
+def limb_damage_type(book, form):
+    return book.full(form.damage_type or form.id)
+
+
+def limb_definition(book, volume, form, clock, n, rules, text):
+    """拳掌式：照袖手拳的写法。两臂两腿各六块都收体力；limb_strike 只有一个伤害身份（不分手）。"""
+    fid = book.full(form.id)
+    realm = rules.pipeline["realm"][volume.realm]
+    fist = rules.pipeline["fist"]
+    lines = ["definitions {", f'  id: "{fid}"', "  version: 1", "  category: ATTACK",
+             f"  minimum_realm: {realm['minimum_realm']}"]
+    if realm["meridians"]:
+        lines.append("  learn_requires_open_meridians: true")
+    lines.append(hints_block(form_hints(form, n, rules)))
+    for slot in realm["meridians"]:
+        lines.append("  slots {")
+        lines.append(f'    id: "{slot["id"]}" module: MERIDIAN tags: "{slot["tags"]}"')
+        lines.append(f'    minimum_count: {slot["count"]} maximum_count: {slot["count"]} require_opened: true')
+        lines.append("  }")
+    lines += [FIST_ARM_SLOT, FIST_LEG_SLOT, "  cost {"]
+    for slot, watts in (("arm_muscles", n.arm_watts), ("leg_muscles", fist["leg_watts"][form.role])):
+        lines.append(f'    work {{ slot_id: "{slot}" force {{ value: 0 unit: NEWTON }}')
+        lines.append(f"      power {{ value: {num(watts)} unit: WATT }} duration {{ value: {num(n.work_seconds)} unit: SECOND }} }}")
+    lines.append("  }")
+    if form.follow_up:
+        lines.append("  follow_up {")
+        for link in form.follow_up:
+            lines.append("    transitions {")
+            lines.append(f'      previous {{ id: "{book.full(link["from"])}" version: 1 }}')
+            lines.append(f"      recovery_start_ratio {{ value: {num(link.get('recovery_start_ratio', 0.5))} unit: RATIO }}")
+            lines.append(f"      after_recovery_millis: {link.get('after_recovery_millis', 500)}")
+            lines.append(f"      start_millis: {link['start_ms']}")
+            lines.append("    }")
+        lines.append("  }")
+    lines.append(f"  phases {{ warmup_millis: {clock.warmup} active_millis: 0 recovery_millis: {clock.recovery} "
+                 f"interruptible_by_damage: {'true' if form.interruptible else 'false'} }}")
+    lines.append(f"  cooldown_millis: {n.cooldown}")
+    lines.append("  movement_speed_multiplier: 0.4")
+    lines.append(f'  effects {{ at_millis: 0 presentation {{ id: "{book.presentation_namespace}:{form.clip}" '
+                 "duration: UNTIL_RECOVERY_END start_millis: 0 } }")
+    if form.lunge:
+        direction = form.lunge.get("direction", "FORWARD")
+        speed = form.lunge.get("speed", 6)
+        lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
+                     f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
+                     f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
+    kind = limb_knockback_kind(form)
+    lines += ["  effects {", f"    at_millis: {clock.warmup}", "    limb_strike {",
+              f"      shape: {'SINGLE_TARGET' if form.targets == 1 else 'SECTOR'}",
+              f"      facing: {'STRIKE_BACKWARD' if form.facing == 180 else 'STRIKE_FORWARD'}",
+              f"      distance {{ value: {num(n.distance)} unit: METER }}",
+              f"      angle {{ value: {num(n.angle)} unit: DEGREE }}",
+              f"      multiplier {{ value: {n.multiplier:.2f} unit: RATIO }}",
+              f"      maximum_targets: {form.targets}", f"      cast_target_limit: {form.targets}",
+              f"      arm: {form.arm}", f'      damage_type_id: "{limb_damage_type(book, form)}"',
+              f"      knockback_kind: {kind}", f"      knockback {{ value: {num(form.knockback)} unit: RATIO }}"]
+    if kind == "LIFT":
+        lines.append(f"      lift_speed {{ value: {num(form.lift_speed)} unit: METERS_PER_SECOND }}")
+    lines += [f"      knockback_when_blocked: {'true' if form.knockback_when_blocked else 'false'}",
+              "      last_strike: true", f'      dedup_group: "{form.id}"']
+    if form.penetration:
+        lines.append("      penetration {")
+        for key in ("organ_share", "armor_multiplier"):
+            if key in form.penetration:
+                lines.append(f"        {key} {{ value: {num(form.penetration[key])} unit: RATIO }}")
+        lines.append("      }")
+    lines += ["    }", "  }"]
+    name = text.get(f"technique.{book.namespace}.{form.id}", PLACEHOLDER)
+    note = text.get(f"technique.{book.namespace}.{form.id}.note", PLACEHOLDER)
+    lines += ["  presentation {", f'    icon_id: "{fid}"', f"    display_name: {json.dumps(name, ensure_ascii=False)}",
+              f"    description: {json.dumps(note, ensure_ascii=False)}", "  }", "}"]
+    return "\n".join(lines)
+
+
+def catalog(book, clocks, nums, rules, text):
+    head = [f"# {GENERATED}", f"# 式卡：docs/cards/{book.id}/", "schema_version: 1", f'namespace: "{book.namespace}"',
+            'binding_template_groups: "human:humanoid"', "", "books {", f'  id: "{book.full(book.id)}"',
+            f"  display_name: {json.dumps(text.get(f'book.{book.namespace}.{book.id}', PLACEHOLDER), ensure_ascii=False)}"]
+    if book.inner:
+        head += ["}", ""]  # 内功书不握兵器：同唤魔者《五脏诀》，书上不写 held_item_rules
+    elif book.fist:
+        # 拳掌书：书级 arm_rules，不能再写 held_item_rules（Framework TechniqueRegistry.validateLimbBook）。
+        rules_ = book.arm_rules
+        head += ["  arm_rules {", "    ignore_held_items: true",
+                 f"    require_grounded: {'true' if rules_.get('require_grounded', False) else 'false'}",
+                 f"    base_damage {{ value: {num(rules_['base_damage'])} unit: DAMAGE_POINT }}", "  }", "}", ""]
+    else:
+        head += [
+            "  held_item_rules {", f'    required_item_tags: "{book.weapon_tag}"',
+            f'    refusals {{ reason: "你得握住兵器，才能出招。" translation_key: "{book.refusal_key}" }}',
+            "    categories {", '      id: "weapon"', f'      item_tags: "{book.weapon_tag}"', "      selection_priority: 0",
+            "      base_damage_source: ITEM_ATTACK_DAMAGE", "      base_damage { value: 1 unit: RATIO }",
+            f"      injury_kind: {book.injury_kind}", "      shield_interaction: NO_SHIELD_BREAK", "      can_break_doors: false",
+            "    }", "    categories {", '      id: "other_items"', "      selection_priority: 1",
+            "      base_damage_source: FIXED_DAMAGE", "      base_damage { value: 0 unit: DAMAGE_POINT }",
+            "      injury_kind: BLUNT", "      shield_interaction: NO_SHIELD_BREAK", "      can_break_doors: false", "    }",
+            "    durability { multiplier { value: 1 unit: RATIO } }", "    selection_order: CATEGORY_PRIORITY",
+            "    selection_order: DURABILITY_MULTIPLIER", "    selection_order: PREFER_MAIN_HAND", "  }", "}", ""]
+    body = []
+    for volume in book.volumes:
+        title = text.get(f"item.{book.namespace}.{volume.id}_scroll", PLACEHOLDER)
+        body += ["volumes {", f'  id: "{book.full(volume.id)}"', f'  book_id: "{book.full(book.id)}"',
+                 f"  display_name: {json.dumps(title, ensure_ascii=False)}"]
+        if volume.prerequisite:
+            body.append(f'  prerequisite_volume_ids: "{book.full(volume.prerequisite)}"')
+        for form in volume.forms:
+            body.append(f'  techniques {{ id: "{book.full(form.id)}" version: 1 }}')
+        for source in volume.sources:
+            if source.get("kind") == "drop":
+                body.append(f'  scroll_drops {{ entity_type: "{source["entity"]}" chance: {num(source["chance"])} }}')
+        body += ["}", ""]
+    for volume in book.volumes:
+        for form in volume.forms:
+            make = buff_definition if form.inner else limb_definition if form.limb else definition
+            body += [make(book, volume, form, clocks[form.id], nums[form.id], rules, text), ""]
+    return "\n".join(head + body)
+
+
+# ── 资源文件 ───────────────────────────────────────────
+
+class Tree:
+    """按仓的布局找资源目录；dry 时只记下要写什么。"""
+
+    def __init__(self, repo, dry=False):
+        self.repo = repo
+        self.dry = dry
+        self.written = []
+        shared = repo / "shared/src/main/resources"
+        self.resources = repo / "fabric/src/main/resources"
+        self.catalog_root = shared if (shared / "data").exists() else self.resources
+
+    def write(self, path, content):
+        old = path.read_text(encoding="utf-8") if path.exists() else None
+        if old == content:
+            return
+        self.written.append(path)
+        if not self.dry:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+
+
+def dump_json(data):
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def insert_into_array(text, key, values):
+    """在 JSON 文本里给 "key": [...] 这个数组末尾追加字符串，原有的排版一字不动。数组不存在返回 None。"""
+    match = re.search(r'("%s"\s*:\s*\[)(.*?)(\s*)\]' % re.escape(key), text, flags=re.S)
+    if match is None:
+        return None
+    body = match.group(2)
+    existing = re.findall(r'"((?:\\.|[^"\\])*)"', body)
+    added = [v for v in values if v not in existing]
+    if not added:
+        return text
+    line = re.search(r'\n([ \t]*)"', body)
+    if line:
+        indent = line.group(1)
+        piece = "".join(f',\n{indent}{json.dumps(v, ensure_ascii=False)}' for v in added)
+    else:
+        piece = "".join((", " if existing or i else "") + json.dumps(v, ensure_ascii=False) for i, v in enumerate(added))
+    return text[:match.end(2)] + piece + text[match.end(2):]
+
+
+def append_object_keys(text, pairs):
+    """在 JSON 对象文本最后一个右花括号前追加键值，原有的排版不动。"""
+    if not pairs:
+        return text
+    end = text.rstrip().rfind("}")
+    head = text[:end].rstrip()
+    indent = re.search(r'\n([ \t]*)"', head)
+    indent = indent.group(1) if indent else "  "
+    piece = "".join(f',\n{indent}{json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}' for k, v in pairs)
+    return head + piece + "\n" + text[end:]
+
+
+def merge_values(tree, path, values):
+    if not path.exists():
+        tree.write(path, dump_json({"replace": False, "values": list(dict.fromkeys(values))}))
+        return
+    text = path.read_text(encoding="utf-8")
+    new = insert_into_array(text, "values", values)
+    if new is None:
+        raise CardError(f"{path} 里没有 values 数组")
+    tree.write(path, new)
+
+
+def limb_damage_files(book, tree, forms):
+    """拳掌：一个伤害身份不分手；几式可以共用一个（damage_type 写同名，如袖手拳的 fist_rear_torso）。"""
+    res = tree.resources / "data"
+    tags = res / "meridian/tags/damage_type"
+    ids, by_aim, still = [], {}, []
+    for form in forms:
+        did = limb_damage_type(book, form)
+        if did in ids:
+            continue
+        ids.append(did)
+        tree.write(res / book.namespace / "damage_type" / f"{did.split(':', 1)[1]}.json",
+                   dump_json({"exhaustion": 0.1, "message_id": "mob", "scaling": "when_caused_by_living_non_player"}))
+        by_aim.setdefault(form.aim, []).append(did)
+        if limb_knockback_kind(form) == "NONE":
+            still.append(did)
+    merge_values(tree, tags / "melee.json", ids)
+    merge_values(tree, tags / "prepaid_melee.json", ids)
+    merge_values(tree, tags / "kind/blunt.json", ids)
+    for aim, values in by_aim.items():
+        merge_values(tree, tags / f"aim/{aim}.json", values)
+    if still:
+        merge_values(tree, res / "minecraft/tags/damage_type/no_knockback.json", still)
+
+
+def damage_files(book, tree, nums, forms):
+    res = tree.resources / "data"
+    hands = []
+    for form in forms:
+        fid = book.full(form.id)
+        for hand in ("main_hand", "off_hand"):
+            tree.write(res / book.namespace / "damage_type" / f"{form.id}_{hand}.json",
+                       dump_json({"exhaustion": 0.1, "message_id": "mob", "scaling": "when_caused_by_living_non_player"}))
+        hands.append((form, f"{fid}_main_hand", f"{fid}_off_hand"))
+    tags = res / "meridian/tags/damage_type"
+    merge_values(tree, tags / "melee.json", [x for _, m, o in hands for x in (m, o)])
+    merge_values(tree, tags / "prepaid_melee.json", [x for _, m, o in hands for x in (m, o)])
+    merge_values(tree, tags / "off_hand.json", [o for _, _, o in hands])
+    # 通用格挡只接头和躯干；不进 aim/torso 的式每击随机选点，落到四肢格挡接不住（手册「做过的人踩过的坑」）。
+    merge_values(tree, tags / "aim/torso.json", [x for _, m, o in hands for x in (m, o)])
+    for kind in ("cutting", "piercing", "blunt"):
+        values = [x for f, m, o in hands if (book.strike_kind or nums[f.id].kind) == kind for x in (m, o)]
+        if values:
+            merge_values(tree, tags / f"kind/{kind}.json", values)
+    still = [x for f, m, o in hands if f.knockback == 0 for x in (m, o)]
+    if still:
+        merge_values(tree, res / "minecraft/tags/damage_type/no_knockback.json", still)
+
+
+def lang_keys(book):
+    ns = book.namespace
+    keys = [f"book.{ns}.{book.id}", f"book.{ns}.{book.id}.note"]
+    for volume in book.volumes:
+        keys += [f"volume.{ns}.{volume.id}", f"volume.{ns}.{volume.id}.note", f"item.{ns}.{volume.id}_scroll",
+                 f"codex.source.{ns}.{volume.id}", f"codex.power.{ns}.{volume.id}"]
+        for form in volume.forms:
+            keys += [f"technique.{ns}.{form.id}", f"technique.{ns}.{form.id}.note"]
+            if form.inner:
+                # 状态栏：状态名、挂在哪组肌肉上（照唤魔者 effect.<ns>.<式> 和 .muscles）。
+                keys += [f"effect.{ns}.{form.id}", f"effect.{ns}.{form.id}.muscles"]
+        keys += [f"technique.{ns}.{volume.id}.studied.{i}" for i in range(1, STUDIED_LINES + 1)]
+    if book.refusal_key and f".{ns}." in book.refusal_key:
+        keys.append(book.refusal_key)
+    return keys
+
+
+def lang_paths(book, tree):
+    base = tree.resources / "assets" / book.namespace / "lang"
+    return base / "zh_cn.json", base / "en_us.json"
+
+
+def read_lang(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def write_lang(book, tree):
+    for path in lang_paths(book, tree):
+        data = read_lang(path)
+        missing = [k for k in lang_keys(book) if k not in data]
+        if missing:
+            text = path.read_text(encoding="utf-8") if path.exists() else "{\n}\n"
+            english = path.name.startswith("en")
+            fixed = {}
+            for form in (f for v in book.volumes for f in v.forms if f.inner):
+                _, zh, en = TISSUES[form.tissue]
+                fixed[f"effect.{book.namespace}.{form.id}.muscles"] = en if english else zh
+            tree.write(path, append_object_keys(text, [(k, fixed.get(k, PLACEHOLDER)) for k in missing]))
+
+
+def mod_json(book, tree):
+    path = tree.resources / "fabric.mod.json"
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    new = insert_into_array(text, "meridian_technique:catalogs", [book.catalog])
+    if new is None:
+        raise CardError("fabric.mod.json 的 custom 里没有 meridian_technique:catalogs，先手加一个空数组")
+    if book.humanoid:
+        target = f"data/{book.namespace}/humanoid_volumes.toml"
+        current = data.get("custom", {}).get("meridian_humanoid:volumes")
+        if current not in (None, target):
+            raise CardError(f"fabric.mod.json 已声明别的学卷文件 {current}，把本书段落并进去")
+        if current is None:
+            new = re.sub(r'("meridian_technique:catalogs"\s*:\s*\[.*?\])', lambda m: m.group(1)
+                         + f',\n    "meridian_humanoid:volumes": "{target}"', new, count=1, flags=re.S)
+    tree.write(path, new)
+
+
+def humanoid_file(book, tree):
+    # 一个模组只能声明一份学卷片段，而 TOML 里同一张表不能写两次：把本仓所有式卡书的学卷表按物种、档合成一份，整份重写。
+    path = tree.resources / f"data/{book.namespace}/humanoid_volumes.toml"
+    books = [b for b in sibling_books(book) if b.humanoid]
+    if not books:
+        return
+    if path.exists() and not path.read_text(encoding="utf-8").startswith(f"# {GENERATED}"):
+        raise CardError(f"{path} 不是生成器写的，不能整份重写；先把手写的学卷搬进某部书的 humanoid")
+    by_species = {}
+    for other in books:
+        for entry in other.humanoid:
+            tiers = by_species.setdefault(entry["species"], {})
+            tiers.setdefault(entry["tier"], []).append((other, entry))
+    lines = [f"# {GENERATED}", f"# 合自 docs/cards/ 下各书 book.toml 的 humanoid：{'、'.join(b.id for b in books)}"]
+    for species, tiers in by_species.items():
+        lines += ["", f'[volumes."{species}"]']
+        for tier, entries in tiers.items():
+            items = ", ".join(f'{{ volume = "{o.full(e["volume"])}", chance = {num(e["chance"])} }}' for o, e in entries)
+            lines.append(f"{tier} = [{items}]")
+    tree.write(path, "\n".join(lines) + "\n")
+
+
+def sibling_books(book):
+    """同仓 docs/cards/ 下、同命名空间的所有书（含本书，本书用内存里这份）。"""
+    found = []
+    for head in sorted(book.dir.parent.glob("*/book.toml")):
+        if head.parent == book.dir:
+            found.append(book)
+            continue
+        other = load_book(head.parent)
+        if other.namespace == book.namespace:
+            found.append(other)
+    return found
+
+
+def status_group(book, tree):
+    """内功式的状态归进状态栏「功法」一组（Inventory UI 按 listResourceStacks 把各模组的同名文件合起来，照唤魔者的做法）。"""
+    ids = [book.full(f.id) for v in book.volumes for f in v.forms if f.inner]
+    if not ids:
+        return
+    path = tree.resources / "assets/meridian_basic_techniques/status_groups/technique.json"
+    if path.exists():
+        new = insert_into_array(path.read_text(encoding="utf-8"), "effects", ids)
+        if new is None:
+            raise CardError(f"{path} 里没有 effects 数组")
+    else:
+        new = dump_json({"effects": ids, "group": {"name": "status_group.meridian_basic_techniques.technique",
+                                                   "icon": "meridian_basic_techniques:status_group/technique",
+                                                   "merge_order": 30, "display_order": 50}})
+    tree.write(path, new)
+
+
+def scrolls_tag(book, tree):
+    path = tree.resources / "data/meridian_technique/tags/item/scrolls.json"
+    merge_values(tree, path, [f"{book.full(v.id)}_scroll" for v in book.volumes])
+    # 来源 kind = "tag"：把卷轴放进别的系统按物品标签取卷的池子（如路边伤者 meridian_story:roadside_scrolls）。
+    for volume in book.volumes:
+        for source in volume.sources:
+            if source.get("kind") == "tag":
+                namespace, path_ = source["tag"].split(":", 1)
+                merge_values(tree, tree.resources / f"data/{namespace}/tags/item/{path_}.json",
+                             [f"{book.full(volume.id)}_scroll"])
+
+
+# ── GameTest ───────────────────────────────────────────
+
+def camel(text):
+    return "".join(part[:1].upper() + part[1:] for part in re.split(r"[_\W]+", text) if part)
+
+
+def gametest(book, clocks, nums, rules):
+    spec = book.gametest
+    cls = spec["class"]
+    ns = book.namespace
+    rows = []
+    tests = []
+    for volume in book.volumes:
+        for form in volume.forms:
+            c, n = clocks[form.id], nums[form.id]
+            const = form.id.upper()
+            if form.inner:
+                kinds = ", ".join(f'"{side}_{k}_meridian"' for side in ("left", "right") for k in ELEMENTS[form.element])
+                peaks = ", ".join(num(n.peaks.get(p, 1)) for p in ("strength", "burst", "endurance", "recovery", "tempo"))
+                # 状态在起手刻挂上，曲线 ramp_ms 后到平台；取平台上一刻看峰值和状态。
+                ticks = (c.warmup + rules.pipeline["buff"]["ramp_ms"]) // 50 + 2
+                rows.append(f'    private static final Buff {const} = new Buff(PREFIX + "{form.id}", "{volume.id}", {ticks}, '
+                            f'{num(n.qi)}, Qi.QiAttribute.{form.element.upper()}, List.of({kinds}), '
+                            f"new CapabilityModifier.TissuePeaks({peaks}));")
+                tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {camel(form.id)[0].lower() + camel(form.id)[1:]}SpendsQiAndRaisesMuscles(GameTestHelper test) {{
+        buff(test, {const});
+    }}
+""")
+                continue
+            if form.limb:
+                rows.append(f'    private static final Fist {const} = new Fist(PREFIX + "{form.id}", "{volume.id}", '
+                            f'{c.warmup // 50}, {n.multiplier:.2f}, {num(n.distance)}, {num(form.facing)}, '
+                            f'"{limb_damage_type(book, form)}");')
+                tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {camel(form.id)[0].lower() + camel(form.id)[1:]}LandsOnTick{c.warmup // 50}(GameTestHelper test) {{
+        fist(test, {const});
+    }}
+""")
+                continue
+            rows.append(f'    private static final Form {const} = new Form(PREFIX + "{form.id}", "{volume.id}", '
+                        f"{c.warmup // 50}, {n.multiplier:.2f}, {n.arm_watts}, {n.work_seconds}, {num(n.distance)}, "
+                        f"{num(form.facing)}, {6 if form.lunge else 0});")
+            hand = "OFF_HAND" if volume.order % 2 == 0 else "MAIN_HAND"
+            tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {camel(form.id)[0].lower() + camel(form.id)[1:]}LandsOnTick{c.warmup // 50}(GameTestHelper test) {{
+        strike(test, {const}, InteractionHand.{hand});
+    }}
+""")
+    volumes = ", ".join(f'"{v.id}"' for v in book.volumes)
+    # 内功卷学的门槛是本行经开着：读卷的用例先把各内功式的本行两经开了（兵器书为空表）。
+    element_meridians = []
+    for form in (f for v in book.volumes for f in v.forms if f.inner):
+        for side in ("left", "right"):
+            for kind in ELEMENTS[form.element]:
+                if f"{side}_{kind}_meridian" not in element_meridians:
+                    element_meridians.append(f"{side}_{kind}_meridian")
+    opened = ", ".join(f'"{m}"' for m in element_meridians)
+    plateaus = [(clocks[f.id].warmup + rules.pipeline["buff"]["ramp_ms"]) // 50 + 2
+                for v in book.volumes for f in v.forms if f.inner]
+    timeout = max([90] + [t + 20 for t in plateaus])
+    first = book.volumes[0]
+    mortal_ok = "true" if first.realm == "凡人" else "false"
+    return f"""package {spec['package']};
+
+// {GENERATED}
+// 式卡：docs/cards/{book.id}/。逐式一个用例：读卷后对试剑目标出招，核到位刻（提前一刻不中）、铁剑剂量、手别伤害类型、
+// 只记体力做功不动真元；内功式核只扣本行真元、不记体力做功、状态在身、每块绑定肌肉的峰值；另有读卷门槛两个用例。
+// 数值改式卡重生成，不要手改这里。
+
+import dev.kizuna.meridian.core.CapabilityModifier;
+import dev.kizuna.meridian.core.Qi;
+import dev.kizuna.meridian.human.fabric.YunxiPracticeBody;
+import dev.kizuna.meridian.human.fabric.YunxiWorkReceipts;
+import dev.kizuna.meridian.story.fabric.YunxiGameTest.ObservedCow;
+import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.TechniqueScrollItems;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+import static dev.kizuna.meridian.story.fabric.YunxiForms.*;
+
+public final class {cls} {{
+    private static final String PREFIX = "{ns}:";
+    private static final int TIMEOUT = {timeout};
+    private static final double IRON = {float(spec.get("base_damage", 6.0))};
+    private static final double BARE = {float((book.arm_rules or {}).get("base_damage", 1))};
+    private static final int FIST_MUSCLES = 12;
+    private static final int ARM_MUSCLES = 3;
+    private static final double EPSILON = 0.0001;
+    private static final double DOSE_EPSILON = 0.001;
+    private static final double QI_EPSILON = 0.001;
+    private static final List<String> VOLUMES = List.of({volumes});
+    private static final List<String> ELEMENT_MERIDIANS = List.of({opened});
+
+    /** 式、所在卷、到位刻、倍率、持剑臂每块功率、做功秒数、打击距离、朝向偏移、腿部肌肉块数（带位移的式为 6）。 */
+    private record Form(String id, String volume, int hit, double multiplier, double watts, double seconds,
+                        double distance, double facing, int legs) {{
+        float dose() {{
+            return (float) (IRON * multiplier);
+        }}
+    }}
+
+    /** 拳掌式、所在卷、到位刻、倍率、打击距离、朝向偏移、伤害身份（不分手，几式可共用）。 */
+    private record Fist(String id, String volume, int hit, double multiplier, double distance, double facing,
+                        String damageType) {{
+        float dose() {{
+            return (float) (BARE * multiplier);
+        }}
+    }}
+
+    /** 内功式、所在卷、起手后看平台的刻数、真元价、本行、本行两经左右四条、平台峰值（力量、爆发、耐力、恢复、动作速度）。 */
+    private record Buff(String id, String volume, int plateau, double qi, Qi.QiAttribute attribute,
+                        List<String> meridians, CapabilityModifier.TissuePeaks peaks) {{ }}
+
+{chr(10).join(rows)}
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void firstVolumeGateMatchesRealm(GameTestHelper test) {{
+        // 首卷 {first.realm}卷：凡人{'能' if mortal_ok == 'true' else '不能'}读。
+        try (var actor = StoryPlayer.join(test, UUID.randomUUID())) {{
+            var player = actor.player();
+            YunxiGameTest.prepare(test, player);
+            test.assertTrue(read(player, VOLUMES.getFirst()) == {mortal_ok}, "凡人读首卷的结果不对");
+            test.succeed();
+        }}
+    }}
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void practitionerReadsEveryVolume(GameTestHelper test) {{
+        try (var actor = StoryPlayer.join(test, UUID.randomUUID())) {{
+            var player = actor.player();
+            YunxiGameTest.prepare(test, player);
+            YunxiPracticeBody.practitioner(player);
+            YunxiPracticeBody.openAll(player, ELEMENT_MERIDIANS);
+            for (String volume : VOLUMES) {{
+                test.assertTrue(read(player, volume), "真炁境读不了 " + volume);
+            }}
+            test.succeed();
+        }}
+    }}
+
+{chr(10).join(tests)}
+    private static void strike(GameTestHelper test, Form form, InteractionHand hand) {{
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = actor.player();
+        YunxiGameTest.prepare(test, player);
+        YunxiPracticeBody.practitioner(player);
+        for (String volume : VOLUMES) {{
+            test.assertTrue(read(player, volume), "读不了 " + volume);
+        }}
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.setItemInHand(hand, new ItemStack(Items.{spec.get("weapon", "IRON_SWORD")}));
+        double reach = Math.min(1.6, form.distance - 0.4);
+        double radians = Math.toRadians(form.facing);
+        // Framework 扇区朝向 = Vec3.directionFromRotation(0, yaw + facing_offset) = (-sin, cos)；enemy 的 right 取 x 负向，所以这里传 +sin。
+        var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
+        double qi = lumen(player);
+        int previous = YunxiWorkReceipts.read(player).size();
+        var result = cast(player, form.id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + form.id + " " + result);
+        var receipts = YunxiWorkReceipts.read(player);
+        test.assertTrue(receipts.size() - previous == 1, "一次施放应只有一笔做功 " + (receipts.size() - previous));
+        var paid = receipts.getLast().getExecuteActivity();
+        test.assertTrue(paid.getEffortsCount() == ARM_MUSCLES + form.legs, "做功肌肉块数 " + paid.getEffortsCount());
+        String arm = player.getMainArm().getSerializedName();
+        test.assertTrue(paid.getEffortsList().stream().filter(e -> e.getTissueId().startsWith(arm) && e.getWatts() == form.watts)
+                .allMatch(e -> Math.abs(e.getSeconds() - form.seconds) < EPSILON), "持剑臂做功剂量错误 " + paid.getEffortsList());
+        test.assertTrue(paid.getAccountsCount() == 0, "外功动用了真元");
+        test.assertTrue(Math.abs(qi - lumen(player)) < EPSILON, "外功扣了真元");
+        String suffix = hand == InteractionHand.MAIN_HAND ? "_main_hand" : "_off_hand";
+        test.startSequence()
+                .thenExecuteAfter(form.hit - 1, () -> {{
+                    TechniqueFabric.service().tick();
+                    test.assertTrue(target.hits == 0, "提前一刻落剑");
+                }})
+                .thenExecuteAfter(1, () -> {{
+                    try (actor) {{
+                        TechniqueFabric.service().tick();
+                        test.assertTrue(target.hits == 1, "到位那一刻未中 " + target.hits);
+                        test.assertTrue(Math.abs(target.damage - form.dose()) < DOSE_EPSILON,
+                                "铁剑剂量 实际 " + target.damage + " 应为 " + form.dose());
+                        test.assertTrue((form.id + suffix).equals(target.damageType), "伤害手别错误 " + target.damageType);
+                    }}
+                }}).thenSucceed();
+    }}
+
+    private static void fist(GameTestHelper test, Fist form) {{
+        // 拳掌：两手空着出招，两臂两腿各六块一笔做功，不动真元；到位刻打中、空手剂量、伤害身份对上。
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = actor.player();
+        YunxiGameTest.prepare(test, player);
+        YunxiPracticeBody.practitioner(player);
+        for (String volume : VOLUMES) {{
+            test.assertTrue(read(player, volume), "读不了 " + volume);
+        }}
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        double reach = Math.min(1.6, form.distance - 0.4);
+        double radians = Math.toRadians(form.facing);
+        var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
+        double qi = lumen(player);
+        int previous = YunxiWorkReceipts.read(player).size();
+        var result = cast(player, form.id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + form.id + " " + result);
+        var receipts = YunxiWorkReceipts.read(player);
+        test.assertTrue(receipts.size() - previous == 1, "一次施放应只有一笔做功 " + (receipts.size() - previous));
+        var paid = receipts.getLast().getExecuteActivity();
+        test.assertTrue(paid.getEffortsCount() == FIST_MUSCLES, "做功肌肉块数 " + paid.getEffortsCount());
+        test.assertTrue(paid.getAccountsCount() == 0, "外功动用了真元");
+        test.assertTrue(Math.abs(qi - lumen(player)) < EPSILON, "外功扣了真元");
+        test.startSequence()
+                .thenExecuteAfter(form.hit - 1, () -> {{
+                    TechniqueFabric.service().tick();
+                    test.assertTrue(target.hits == 0, "提前一刻落拳");
+                }})
+                .thenExecuteAfter(1, () -> {{
+                    try (actor) {{
+                        TechniqueFabric.service().tick();
+                        test.assertTrue(target.hits == 1, "到位那一刻未中 " + target.hits);
+                        test.assertTrue(Math.abs(target.damage - form.dose()) < DOSE_EPSILON,
+                                "空手剂量 实际 " + target.damage + " 应为 " + form.dose());
+                        test.assertTrue(form.damageType.endsWith(":" + target.damageType) || form.damageType.equals(target.damageType),
+                                "伤害身份错误 " + target.damageType);
+                    }}
+                }}).thenSucceed();
+    }}
+
+    private static void buff(GameTestHelper test, Buff form) {{
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = actor.player();
+        YunxiGameTest.prepare(test, player);
+        YunxiPracticeBody.practitioner(player);
+        YunxiPracticeBody.openAll(player, form.meridians());
+        YunxiPracticeBody.fill(player);
+        YunxiPracticeBody.attune(player, form.meridians(), form.attribute());
+        for (String volume : VOLUMES) {{
+            test.assertTrue(read(player, volume), "读不了 " + volume);
+        }}
+        double qi = lumen(player);
+        int previous = YunxiWorkReceipts.read(player).size();
+        var result = cast(player, form.id());
+        test.assertTrue(result.hasBinding(), "施放未受理 " + form.id() + " " + result);
+        test.assertTrue(YunxiWorkReceipts.read(player).size() == previous, "内功记了体力做功");
+        double spent = qi - lumen(player);
+        test.assertTrue(Math.abs(spent - form.qi()) < QI_EPSILON, "真元扣款 实际 " + spent + " 应为 " + form.qi());
+        List<String> muscles = result.getBinding().getSlotsList().stream()
+                .filter(slot -> slot.getSlotId().equals("muscles")).findFirst().orElseThrow().getModuleIdsList();
+        test.assertTrue(!muscles.isEmpty(), "内功没有绑定肌肉 " + result);
+        test.startSequence()
+                .thenExecuteAfter(form.plateau(), () -> {{
+                    try (actor) {{
+                        TechniqueFabric.service().tick();
+                        var effect = TechniqueStatusBenefits.get(form.id()).effect();
+                        test.assertTrue(player.hasEffect(effect), "状态不在身上 " + form.id());
+                        var body = TechniqueFabric.service().observe(player.getUUID()).orElseThrow().body();
+                        for (String muscle : muscles) {{
+                            var own = body.modifiers().stream()
+                                    .filter(m -> m.target().tissueId() != null && m.target().tissueId().value().equals(muscle))
+                                    .toList();
+                            test.assertTrue(own.size() == 1, "肌肉修正条数 " + muscle + " " + own);
+                            test.assertTrue(own.getFirst().peaks().tissue().equals(form.peaks()),
+                                    "峰值不符 " + muscle + " " + own.getFirst().peaks());
+                        }}
+                    }}
+                }}).thenSucceed();
+    }}
+
+    private static boolean read(ServerPlayer player, String volume) {{
+        var hand = InteractionHand.MAIN_HAND;
+        var scroll = new ItemStack(TechniqueScrollItems.scrolls().get(Identifier.parse(PREFIX + volume + "_scroll")));
+        player.setItemInHand(hand, scroll);
+        player.gameMode.useItem(player, player.level(), scroll, hand);
+        boolean consumed = scroll.isEmpty();
+        player.setItemInHand(hand, ItemStack.EMPTY);
+        return consumed;
+    }}
+
+    /** 试剑目标：right 为玩家右手一侧的格数（负数在左），forward 为身前的格数（负数在身后）。 */
+    private static ObservedCow enemy(GameTestHelper test, ServerPlayer player, double right, double forward) {{
+        var cow = new ObservedCow(test.getLevel());
+        var position = player.position().add(-right, 0, forward);
+        cow.setPos(position.x, position.y, position.z);
+        test.assertTrue(test.getLevel().addFreshEntity(cow), "试剑目标未生成");
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        return cow;
+    }}
+
+    private static double lumen(ServerPlayer player) {{
+        var body = TechniqueFabric.service().observe(player.getUUID()).orElseThrow().body();
+        return body.meridianStates().stream().flatMap(m -> m.lumenQi().entries().stream()).mapToDouble(Qi::amount).sum();
+    }}
+}}
+"""
+
+
+def register_gametest(book, tree):
+    spec = book.gametest
+    path = tree.repo / spec.get("mod_json", "fabric/src/gametest/resources/fabric.mod.json")
+    entry = f"{spec['package']}.{spec['class']}"
+    new = insert_into_array(path.read_text(encoding="utf-8"), "fabric-gametest", [entry])
+    if new is None:
+        raise CardError(f"{path} 没有 fabric-gametest 入口数组")
+    tree.write(path, new)
+
+
+# ── 规格稿和派活单 ─────────────────────────────────────
+
+def body_text(body):
+    names = {"arm": "臂", "legs": "腿", "core": "腰腹", "force": "力量", "burst": "爆发", "endurance": "耐力"}
+    return ("、".join(names[m] for m in body["muscles"]) + "·" + "、".join(names[a] for a in body["abilities"])
+            + f" ×{num(body['range'][0])}–{num(body['range'][1])}")
+
+
+def twist_report(book):
+    if not book.playstyle:
+        return []
+    lines = ["", "## 伤害之外（总表 forms-twist；结算字段等 opus-effects，暂不进目录）", "", f"打法：{book.playstyle}", "",
+             "| 式 | 类别 | 效果（事实稿，待 Gemini） | 落点 | 要目标先有 | 改动作 |", "|---|---|---|---|---|---|"]
+    for volume in book.volumes:
+        for form in volume.forms:
+            t = form.twist
+            if t is None:
+                continue
+            spot = t.get("part", "") + (f"｜低→{t['low']}" if "low" in t else "") + (f" 仰→{t['high']}" if "high" in t else "")
+            kind = t["kind"] + (f"·{t['sub']}" if "sub" in t else "")
+            lines.append(f"| {form.id} | {kind} | {t.get('effect', '')} | {spot} | {t.get('needs', '')} | "
+                         f"{'要' if t.get('motion_change') else '否'} |")
+    return lines
+
+
+def report(book, clocks, nums, rules):
+    lines = [f"# {book.id} 生成稿", "", f"<!-- {GENERATED} -->", "",
+             "每式的时刻取自 PA 剪辑（到位 = impact_window 末，整招 = 剪辑长），数值 = 式型回归中心 × exp(σ × 偏离) × power_scale，"
+             "再按定位兜底（pipeline.toml）。「备注」列是生成器做过的取舍，合前看一眼。", "",
+             "| 卷 | 式 | 式型 | 定位 | 剪辑 | 起手/收势 ms | 冷却 ms | 倍率 | 人数 | 距离/角度/朝向 | 击退 | 破盾 | 位移 | 做功（臂） | 身体加成 | 备注 |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    inner = [(v, f) for v in book.volumes for f in v.forms if f.inner]
+    if inner:
+        lines = lines[:4] + ["内功式：峰值 = 1 +（中心 − 1）× exp(σ × 偏离)，时长、真元 = 中心 × exp(σ × 偏离)，冷却 = 时长 − 2 s；"
+                             "中心取唤魔者《五脏诀·养》（pipeline.toml [buff]）。起手 = 剪辑最后一段 phase 末。", "",
+                             "| 卷 | 式 | 本行 | 组织 | 剪辑 | 起手/收势 ms | 冷却 ms | 时长 ms | 峰值 | 真元 | 备注 |",
+                             "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for volume, form in inner:
+            c, n = clocks[form.id], nums[form.id]
+            peaks = "、".join(f"{PEAK_NAMES[k]} ×{num(v)}" for k, v in n.peaks.items())
+            lines.append(f"| {volume.id} | {form.id} | {ELEMENT_NAMES[form.element]} | {TISSUES[form.tissue][1]} | `{form.clip}` | "
+                         f"{c.warmup}/{c.recovery} | {n.cooldown} | {n.duration} | {peaks} | {num(n.qi)} | {'；'.join(n.notes)} |")
+        lines += ["", "## 来源", ""]
+        for volume in book.volumes:
+            lines.append(f"- {volume.id}：" + "；".join(s.get("note", s.get("kind", "")) for s in volume.sources))
+        return "\n".join(lines) + "\n"
+    for volume in book.volumes:
+        for form in volume.forms:
+            c, n = clocks[form.id], nums[form.id]
+            lunge = f"{form.lunge['distance']} 格" if form.lunge else ""
+            lines.append(f"| {volume.id} | {form.id} | {form.type} | {form.role} | `{form.clip}` | {c.warmup}/{c.recovery} | "
+                         f"{n.cooldown} | {n.multiplier:.2f} | {form.targets} | {num(n.distance)}/{num(n.angle)}°/{num(form.facing)}° | "
+                         f"{num(form.knockback)} | {'是' if form.break_shield else ''} | {lunge} | "
+                         f"{num(n.arm_watts)} W × {n.work_seconds} s | {body_text(body_of(form, rules))} | {'；'.join(n.notes)} |")
+    lines += ["", "## 整卷占用率 U（规划 39 §2.1）", "", "| 卷 | U | 节奏档目标 |", "|---|---|---|"]
+    target = {"快兵": "0.4–0.7", "重兵": "0.9–1.3"}
+    for volume in book.volumes:
+        u = sum(clocks[f.id].total / (clocks[f.id].total + nums[f.id].cooldown) for f in volume.forms)
+        lines.append(f"| {volume.id} | {u:.2f} | {target[volume.tier]} |")
+    lines += twist_report(book)
+    lines += ["", "## 来源", ""]
+    for volume in book.volumes:
+        lines.append(f"- {volume.id}：" + "；".join(s.get("note", s.get("kind", "")) for s in volume.sources))
+    return "\n".join(lines) + "\n"
+
+
+# ── 结构检查 ───────────────────────────────────────────
+
+def verify(book, rules, pa, human):
+    from technique_catalog import parse  # noqa: E402
+    errors = check_book(book, rules)
+    tree = Tree(book.repo, dry=True)
+    try:
+        clocks, nums, text = compute(book, rules, pa, tree)
+    except CardError as error:
+        return errors + [str(error)]
+    generate(book, rules, pa, tree, clocks, nums, text)
+    for path in tree.written:
+        errors.append(f"生成物和式卡不一致（重跑 gen）：{path.relative_to(book.repo)}")
+    cat = tree.catalog_root / book.catalog
+    try:
+        parse(cat.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        errors.append(f"目录读不了：{error}")
+    else:
+        # 用 Framework 主线树的真 proto 再解析一遍：目录里出现主线没有的字段（如效果库未合时的 body_scaling）就报。
+        import catalog_schema
+        if catalog_schema.available() and catalog_schema.TECHNIQUE.exists():
+            failure = catalog_schema.parse_error(cat.read_text(encoding="utf-8"), catalog_schema.message_class())
+            if failure:
+                errors.append(f"目录按 Framework 主线 proto 解析不过：{failure}")
+    zh, en = (read_lang(p) for p in lang_paths(book, tree))
+    for key in lang_keys(book):
+        for name, data in (("zh_cn", zh), ("en_us", en)):
+            if key not in data:
+                errors.append(f"{name} 缺 {key}")
+            elif PLACEHOLDER in data[key]:
+                errors.append(f"{name} 占位未换：{key}")
+    textures = tree.resources / "assets" / book.namespace / "textures"
+    seen = {}
+    for icon in sorted(textures.rglob("*.png")):
+        seen.setdefault(hashlib.sha256(icon.read_bytes()).hexdigest(), []).append(icon)
+    duplicate = {p for paths in seen.values() if len(paths) > 1 for p in paths}
+    wanted = [textures / "gui/technique" / f"{f.id}.png" for v in book.volumes for f in v.forms]
+    wanted += [textures / "item" / f"{v.id}_scroll.png" for v in book.volumes]
+    wanted += [textures / "gui/scroll" / f"{v.id}.png" for v in book.volumes]
+    wanted += [textures / "mob_effect" / f"{f.id}.png" for v in book.volumes for f in v.forms if f.inner]
+    for icon in wanted:
+        if not icon.exists():
+            errors.append(f"缺图：{icon.relative_to(book.repo)}")
+        elif icon in duplicate:
+            errors.append(f"图和别的图同一份字节：{icon.relative_to(book.repo)}")
+    index = clip_index(pa)
+    for volume in book.volumes:
+        for form in volume.forms:
+            if form.inner or form.limb:
+                continue  # 内功、拳掌不分手，剪辑只要主手那份
+            if f"{form.clip}_off" not in index:
+                errors.append(f"PA 缺副手剪辑 {form.clip}_off")
+            if not any(f"{book.presentation_namespace}:{form.clip}".startswith(p) for p in book.prefixes):
+                errors.append(f"{form.id} 的剪辑 {form.clip} 不在本书手别前缀 {book.prefixes} 下")
+    animations = human / "server/src/main/java/dev/kizuna/meridian/human/server/HumanTechniqueAnimations.java"
+    for prefix in book.prefixes:
+        if animations.exists() and f'"{prefix}"' not in animations.read_text(encoding="utf-8"):
+            errors.append(f"人体仓 HANDED_PRESENTATIONS 没登记 {prefix}，副手出招会播主手剪辑")
+    return errors
+
+
+# ── 主流程 ─────────────────────────────────────────────
+
+def compute(book, rules, pa, tree):
+    index = clip_index(pa)
+    clips = {f.clip for v in book.volumes for f in v.forms}
+    lengths = clip_lengths(pa, clips)
+    clocks, nums = {}, {}
+    for volume in book.volumes:
+        for form in volume.forms:
+            if form.inner:
+                clocks[form.id] = buff_timing(form.clip, index, lengths, rules)
+                nums[form.id] = buff_numbers(form, rules)
+                continue
+            clocks[form.id] = timing(form.clip, index, lengths)
+            nums[form.id] = numbers(form, volume, clocks[form.id], rules)
+    zh, _ = lang_paths(book, tree)
+    return clocks, nums, read_lang(zh)
+
+
+def generate(book, rules, pa, tree, clocks, nums, text):
+    forms = [f for v in book.volumes for f in v.forms if not f.inner and not f.limb]
+    limbs = [f for v in book.volumes for f in v.forms if f.limb]
+    tree.write(tree.catalog_root / book.catalog, catalog(book, clocks, nums, rules, text))
+    if forms:
+        damage_files(book, tree, nums, forms)
+    if limbs:
+        limb_damage_files(book, tree, limbs)
+    status_group(book, tree)
+    if book.weapon_items:
+        tag_ns, tag_path = book.weapon_tag.split(":", 1)
+        merge_values(tree, tree.resources / "data" / tag_ns / "tags/item" / f"{tag_path}.json", book.weapon_items)
+    scrolls_tag(book, tree)
+    write_lang(book, tree)
+    mod_json(book, tree)
+    humanoid_file(book, tree)
+    spec = book.gametest
+    path = book.repo / spec["dir"] / spec["package"].replace(".", "/") / f"{spec['class']}.java"
+    tree.write(path, gametest(book, clocks, nums, rules))
+    register_gametest(book, tree)
+    if spec.get("weapon_items"):
+        # 兵器物品还没做时（如刀等交易池）：只在 GameTest 模组里把试验用的物品放进兵器标签，游戏里不生效。
+        tag_ns, tag_path = book.weapon_tag.split(":", 1)
+        root = book.repo / spec.get("resources", "fabric/src/gametest/resources")
+        merge_values(tree, root / "data" / tag_ns / "tags/item" / f"{tag_path}.json", spec["weapon_items"])
+    tree.write(book.dir / "generated.md", report(book, clocks, nums, rules))
+
+
+LORE_STYLE = """你给一款武侠题材的 Minecraft 模组写功法文字。只输出一个 JSON 对象，不要代码块、不要解释。
+键是给你的语言键，值是文字；JSON 顶层两个键："zh_cn" 和 "en_us"，各自是 {语言键: 文字}。
+规矩：
+- 式名四字为主，原创，不得用金庸、古龙等小说里的招式名、门派名、书名；题材给的现实武术（如太极剑）的传统式名可以沿用。
+- 说明一句话，平实地说这一式做什么（打哪里、几人、有什么用），不要写倍率、数值、分数，不要「造成伤害」这类游戏腔。
+- 卷名两字；卷说明一句；书说明一两句，带一点来历的气息。
+- codex.source 写这卷从哪里得来（照给的来源事实写，不要编新来源）；codex.power 一句说练成后怎么用。
+- studied.1–4 是合上卷轴时随机取的一句「研习有成」，沉浸文风，每句不超过 30 字，四句各不相同。
+- 英文意译，简洁，式名用 Title Case。
+- 不同的式之间名字不能重复，也不能和「已用名」重复。"""
+
+
+def lore_facts(book, nums, clocks, used):
+    ns = book.namespace
+    lines = [f"# 书：{book.id}", book.lore, f"- `book.{ns}.{book.id}`、`book.{ns}.{book.id}.note`", ""]
+    for volume in book.volumes:
+        lines.append(f"## 卷 {volume.id}（第 {volume.order} 卷，{volume.realm}可学）")
+        lines.append(f"- 来源事实：" + "；".join(s.get("note", "") for s in volume.sources))
+        for key in (f"volume.{ns}.{volume.id}", f"volume.{ns}.{volume.id}.note", f"item.{ns}.{volume.id}_scroll（＝书名·卷名）",
+                    f"codex.source.{ns}.{volume.id}", f"codex.power.{ns}.{volume.id}"):
+            lines.append(f"- `{key}`")
+        for form in volume.forms:
+            n = nums[form.id]
+            if form.inner:
+                facts = [f"式名照用「{form.name_hint}」" if form.name_hint else "", "内功心法，运本行真元给自身挂增益，不耗体力",
+                         f"走{ELEMENT_NAMES[form.element]}行（{'、'.join(ELEMENTS[form.element])} 两经）",
+                         f"加在{TISSUES[form.tissue][1]}", "提升" + "、".join(PEAK_NAMES[p] for p in form.peaks),
+                         f"持续约 {round(n.duration / 1000)} 秒", f"动作：{form.note}" if form.note else ""]
+                lines.append(f"- `technique.{ns}.{form.id}`、`.note`、`effect.{ns}.{form.id}`（状态名，四字内）：" + "；".join(f for f in facts if f))
+                continue
+            facts = [f"式名照用「{form.name_hint}」" if form.name_hint else "", f"式型 {form.type}", f"动作：{form.note}" if form.note else "", f"{form.targets} 人",
+                     f"够 {num(n.distance)} 格、扇面 {num(n.angle)}°", "打身后" if abs(form.facing) >= 150 else
+                     ("打身侧" if form.facing else ""), "击退" if form.knockback else "", "破盾" if form.break_shield else "",
+                     (f"出招时{ {'BACKWARD': '向后撤', 'TOWARD_TARGET': '朝对手扑'}.get(form.lunge.get('direction'), '向前跨')}"
+                      f" {form.lunge['distance']} 格") if form.lunge else "",
+                     "可双手握剑加力" if form.two_hand else "",
+                     ("承接自 " + "、".join(l["from"] for l in form.follow_up)) if form.follow_up else ""]
+            lines.append(f"- `technique.{ns}.{form.id}`、`.note`：" + "；".join(f for f in facts if f))
+        lines.append(f"- `technique.{ns}.{volume.id}.studied.1` 到 `.4`")
+        lines.append("")
+    if used:
+        lines.append("## 已用名（不得重复）")
+        lines.append("、".join(sorted(used)))
+    return "\n".join(lines) + "\n"
+
+
+def used_names(repo):
+    names = set()
+    for path in repo.glob("**/lang/zh_cn.json"):
+        if "build" in path.parts:
+            continue
+        for key, value in read_lang(path).items():
+            if key.startswith("technique.") and key.count(".") == 2 and PLACEHOLDER not in value:
+                names.add(value)
+    return names
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("check", "gen", "verify", "lore"))
+    parser.add_argument("book")
+    parser.add_argument("--pa", type=Path, default=PA_DEFAULT)
+    parser.add_argument("--human", type=Path, default=HUMAN_DEFAULT)
+    parser.add_argument("--dry", action="store_true")
+    parser.add_argument("--out", type=Path, help="lore：稿子写到哪")
+    parser.add_argument("--apply", type=Path, help="lore：把选定的 JSON 稿写进语言键（只换占位，已有的值不动，除非 --force）")
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+    rules = Rules.load()
+    try:
+        book = load_book(args.book)
+        if args.command == "check":
+            errors = check_book(book, rules)
+            print("\n".join(errors) if errors else f"式卡无误：{len(book.volumes)} 卷 {sum(len(v.forms) for v in book.volumes)} 式")
+            sys.exit(1 if errors else 0)
+        if args.command == "verify":
+            errors = verify(book, rules, args.pa, args.human)
+            print("\n".join(errors) if errors else "结构检查：0 error")
+            sys.exit(1 if errors else 0)
+        errors = check_book(book, rules)
+        if errors:
+            sys.exit("式卡有错，先改：\n" + "\n".join(errors))
+        tree = Tree(book.repo, dry=args.dry)
+        if args.command == "lore" and args.apply:
+            draft = json.loads(re.sub(r"^```\w*\n|\n```$", "", args.apply.read_text(encoding="utf-8").strip()))
+            keys = set(lang_keys(book))
+            for path, lang in zip(lang_paths(book, tree), ("zh_cn", "en_us")):
+                data = read_lang(path)
+                for key, value in draft[lang].items():
+                    if key in keys and (args.force or data.get(key, PLACEHOLDER) == PLACEHOLDER):
+                        data[key] = value
+                tree.write(path, dump_json(data))
+            print("写进语言键：" + "、".join(str(p.relative_to(book.repo)) for p in tree.written))
+            return
+        clocks, nums, text = compute(book, rules, args.pa, tree)
+        if args.command == "gen":
+            generate(book, rules, args.pa, tree, clocks, nums, text)
+            for path in tree.written:
+                print(("会写 " if args.dry else "写了 ") + str(path.relative_to(book.repo)))
+            print(f"{len(tree.written)} 个文件{'（dry）' if args.dry else ''}")
+            return
+        if not args.out:
+            sys.exit("lore 要 --out 或 --apply")
+        facts = args.out.with_suffix(".facts.md")
+        style = args.out.with_suffix(".style.md")
+        facts.write_text(lore_facts(book, nums, clocks, used_names(book.repo)), encoding="utf-8")
+        style.write_text(LORE_STYLE, encoding="utf-8")
+        sys.exit(subprocess.call([sys.executable, str(LORE_SCRIPT), "--facts", str(facts), "--style", str(style),
+                                  "--out", str(args.out)]))
+    except CardError as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()

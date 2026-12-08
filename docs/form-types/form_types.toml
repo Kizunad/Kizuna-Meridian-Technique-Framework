@@ -24,7 +24,7 @@ schema = 1
 [types.thrust]
 name = "直刺"
 families = { "单手快兵" = "直刺" }
-members = ["meridian_story:wind_thrust", "meridian_story:held_thrust"]
+members = ["meridian_story:wind_thrust", "meridian_story:held_thrust", "meridian_story:reed_thrust", "meridian_story:wave_lunge", "meridian_story:duckweed_point", "meridian_story:reed_probe", "meridian_story:root_stab", "meridian_story:level_offer", "meridian_story:pole_point"]
 note = "剑尖直线送出、单目标。顿剑直刺起手长一倍、倍率高一倍，是同型里的重手。"
 [types.thrust.proposed_ai_hints]
 "minimum_distance" = 0.0
@@ -70,7 +70,7 @@ avoid = [{ target_guarding = true }]
 name = "上撩"
 families = { "单手快兵" = "上撩", "拳掌" = "托举" }
 borrow = { "重兵" = "heavy_cleave" }
-members = ["meridian_story:moon_lift", "meridian_story:back_lift", "meridian_villager:golem_lift"]
+members = ["meridian_story:moon_lift", "meridian_story:back_lift", "meridian_villager:golem_lift", "meridian_story:leaf_lift"]
 note = "自下而上的近身弧线。月弧轻撩扫两人；撤步回撩边退边撩，带位移；撩天是拳掌版的托举，重兵档。"
 [types.rising_cut.situations]
 select = [{ distance = [0.0, 2.0], self_approached = true }, { distance = [0.0, 2.0], surrounded = true }]
@@ -80,7 +80,7 @@ avoid = [{ distance = [2.5, 1024.0] }]
 name = "斜劈"
 families = { "单手快兵" = "斜劈" }
 borrow = { "快兵" = "return_cut" }
-members = ["meridian_story:cloud_cleaver"]
+members = ["meridian_story:cloud_cleaver", "meridian_story:reed_cleave", "meridian_story:shuttle_wipe"]
 note = "斜向下的单劈，起手比直刺长，倍率稍高。"
 [types.diagonal_cut.proposed_ai_hints]
 "minimum_distance" = 0.0
@@ -95,7 +95,7 @@ avoid = [{ target_guarding = true }, { under_attack = true }]
 [types.return_cut]
 name = "回身"
 families = { "单手快兵" = "回身" }
-members = ["meridian_story:shadow_return", "meridian_piglin_sword:spring_back"]
+members = ["meridian_story:shadow_return", "meridian_piglin_sword:spring_back", "meridian_story:tail_cut", "meridian_story:turn_point"]
 note = "剑从另一侧回到正前：旋影回剑转身回斩，弹是被挡后借劲从另一侧弹回。都适合接在前一式后面。"
 [types.return_cut.proposed_ai_hints]
 "minimum_distance" = 0.0
@@ -124,7 +124,7 @@ avoid = [{ under_attack = true }, { target_guarding = true }]
 [types.weapon_bind]
 name = "缠兵"
 families = { "单手快兵" = "缠" }
-members = ["meridian_piglin_sword:coil"]
+members = ["meridian_piglin_sword:coil", "meridian_story:wave_draw"]
 note = "剑身盘住对方持兵前臂，持续割伤。长控制，冷却十八秒，独此一式，不借别的式型。"
 [types.weapon_bind.situations]
 select = [{ distance = [1.0, 3.0], target_guarding = false, surrounded = false }]
@@ -191,8 +191,8 @@ avoid = [{ target_shielded = false, target_guarding = false }]
 
 [types.sweep]
 name = "横扫"
-families = { "重兵" = "横扫", "腿" = "扫" }
-members = ["meridian_door_breaker:sweep", "meridian_peddler:ground_sweep"]
+families = { "重兵" = "横扫", "腿" = "扫", "单手快兵" = "横扫" }
+members = ["meridian_door_breaker:sweep", "meridian_peddler:ground_sweep", "meridian_story:water_skim", "meridian_story:wind_sweep", "meridian_story:post_coil"]
 note = "水平横扫，目标上限五人，被围时用。"
 [types.sweep.situations]
 select = [{ distance = [0.0, 3.0], surrounded = true }]
@@ -324,7 +324,7 @@ avoid = [{ distance = [0.0, 2.0] }]
 [types.quick_parry]
 name = "短格"
 families = { "守" = "入架" }
-members = ["meridian_story:flash_parry"]
+members = ["meridian_story:flash_parry", "meridian_story:boat_guard"]
 note = "定时短格，持守一秒左右，对方起手或来袭时用。"
 [types.quick_parry.situations]
 select = [{ target_casting = true, distance = [0.0, 3.5] }, { under_attack = true }]
@@ -367,7 +367,8 @@ avoid = [{ distance = [0.0, 6.0] }]
 
 [types.buff]
 name = "增益"
-families = {}
+# 内功心法（12-04 buff 分支）：耗本行真元、不耗体力，给自身组织挂一条能力曲线。
+families = { "内功" = "吐纳" }
 members = ["meridian_basic_techniques:charge", "meridian_evoker:metal_arms", "meridian_evoker:earth_legs",
            "meridian_evoker:fire_heart", "meridian_evoker:water_return", "meridian_evoker:wood_sinew",
            "meridian_piglin_sword:molten_flow", "meridian_piglin:swallow_gold", "meridian_piglin:gilding",

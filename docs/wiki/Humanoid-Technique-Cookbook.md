@@ -64,7 +64,7 @@ kz="$code/Kizuna-remote-session/scripts/kz"
 content="$code/Kizuna-Meridian-Piglin-Sword-Addon"
 pa="$code/Kizuna-Players-Animation"
 
-"$kz" test "$content" --part gametest -- -PgametestFilter=PiglinSwordGameTest
+"$kz" test "$content" --part gametest -- '-PgametestFilter=*:*piglin_sword_game_test_*'
 "$kz" test "$content" --with "$pa"
 "$kz" gradle "$pa" -- test build -x checkAnimationGates
 "$kz" client "$content" p0 --with "$pa"

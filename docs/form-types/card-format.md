@@ -1,114 +1,139 @@
-# 式卡格式（草案）
+# 式卡格式（第 1 版，12-03 定稿）
 
-式卡是规划 39 八步里的第 ① 步：设计一卷功法时只填这一份。F3 的骨架生成器读它，再读[式型表](form_types.toml)和回归出的[式型默认值](form_type_defaults.toml)，生成目录条目、语言键占位、测试骨架和动作规格草稿。这一页是草案，字段等 F3 做生成器时再定稿。
+式卡是规划 39 八步里的第 ① 步：设计一部书只填式卡。`scripts/technique_card.py` 读它，再读[式型表](form_types.toml)、回归出的[式型默认值](form_type_defaults.toml)和[流水线规矩](pipeline.toml)，生成目录、伤害类型、标签、语言键、学卷声明、GameTest 和生成稿。操作步骤见 [出一部书的操作单](../wiki/Book-Pipeline.md)。
 
 ## 放在哪
 
-每卷一份，放在内容附属仓 `docs/cards/<卷 ID 路径>.card.toml`，例如云溪上卷是 `docs/cards/yunxi_upper.card.toml`。放 `docs/` 而不放资源目录：式卡是设计输入，不进 JAR；改式卡也不改变构建产物的内容键。
+一部书一个目录：`<内容仓>/docs/cards/<书>/`，里面一份 `book.toml`，每卷一份 `<卷>.card.toml`。放 `docs/`：式卡是设计输入，不进 JAR。生成器另写一份 `generated.md`（数值、占用率、来源一览），合前看它。
 
-## 字段
-
-### 卷头
+## book.toml
 
 | 字段 | 含义 |
 |---|---|
-| `schema` | 式卡格式版本，现为 1 |
-| `book`、`volume` | 书和卷的 ID |
-| `family` | 兵器族，取规划 39 §3.1 族表：单手快兵、重兵、拳掌、腿、守、弓弩 |
-| `tier` | 节奏档：快兵或重兵。定占用，不定输出 |
-| `realm` | 凡人、游炁、真炁。凡人卷只收肌肉做功，无真元、无状态；游炁卷每式一个功能；真炁卷才有复合功能 |
+| `schema` | 现为 1 |
+| `namespace`、`book` | 命名空间和书 ID 的路径部分 |
+| `weapon_tag` | 持什么才能出招，如 `minecraft:swords`、`minecraft:spears` |
+| `refusal_key` | 没拿兵器时的拒绝提示语言键（沿用仓里已有的） |
+| `handed_prefix` | 剪辑的手别前缀，如 `meridian_story:taiji_`；必须已在人体仓 `HANDED_PRESENTATIONS` 里，否则副手出招播主手剪辑（`verify` 会查） |
+| `catalog` | 目录文件，缺省 `data/<命名空间>/<书>.txtpb` |
+| `lore` | 给 Gemini 的书况一段话：题材、剑意、和哪部书区分、能不能用传统式名 |
+| `humanoid` | 学卷表：`{ species, tier = "wandering_qi"/"true_qi", volume, chance }` 的数组；同物种同档里前置卷写在前面 |
+| `[gametest]` | `dir`、`package`、`class`：生成的 GameTest 放哪（现在只有 Story 仓的模板） |
+
+注意 TOML 的顺序：`humanoid`、`lore` 这些顶层键要写在 `[gametest]` 表**之前**，写在后面会被当成 `gametest` 的子键。
+
+## <卷>.card.toml
+
+| 字段 | 含义 |
+|---|---|
+| `volume`、`order` | 卷 ID 路径部分、第几卷 |
+| `realm` | 凡人、游炁、真炁。只定学的门槛（经脉槽 require_opened），**不收真元**：外功只耗体力（用户 12-02） |
+| `tier` | 快兵或重兵 |
+| `family` | 兵器族：单手快兵、重兵、拳掌、腿、守、弓弩、内功（以后加长兵）。式型在这一族没有动作就报错 |
+| `prerequisite` | 本书前置卷 |
+| `sources` | 来源，**至少两条**（orch 12-03）。`{ kind = "drop", entity, chance, note }` 写进目录 `scroll_drops`；`{ kind = "tag", tag, note }` 把卷轴放进按物品标签取卷的池子（如路边伤者 `meridian_story:roadside_scrolls`）；其它 kind 只记 note，由接线步手接 |
 
 ### 每式一节 `[[forms]]`
 
 | 字段 | 含义 | 缺省 |
 |---|---|---|
-| `id` | 式 ID | 必填 |
-| `type` | 式型 ID，见式型表 | 必填 |
-| `role` | 定位：入门、常规、功能、群体、长控制（规划 39 §2.2） | 常规 |
-| `hits` | 拍数；多拍式的末拍占四成以上 | 1 |
+| `id` | 式 ID 路径部分 | 必填 |
+| `type` | 式型 ID | 必填 |
+| `role` | 入门、常规、功能、群体、终式、长控制 | 常规 |
+| `clip` | PA 剪辑名（主手；副手自动加 `_off`）。起手 = 剪辑 `impact_window` 末，收势 = 剪辑长 − 起手，取整到刻 | 必填 |
+| `name_hint` | 给 Gemini 的式名（用传统式名时） | 空 |
+| `note` | 动作在画面上是什么样，给 Gemini 写说明用 | 空 |
 | `targets` | 目标上限 | 1 |
-| `cost` | `"肌肉"` 只收做功；`"真元"` 按元价中心折真元 | 凡人卷为肌肉，其余为真元 |
-| `deviation` | 和式型中心的偏离，见下 | 空，照式型中心 |
-| `ai` | 和式型默认 `ai_hints` 的差，字段路径同生成文件 | 空，照默认 |
-| `motion` | 和动作族默认的差：幅度（远、中、近）、弧（大、小）、落点（高、中、低）、力度（轻、重） | 空 |
-| `follow_up` | 承接：前式 ID、起播毫秒 | 空 |
+| `distance`、`angle`、`facing` | 打击扇区；`distance` 不写按式型距离中心 × 偏离，`angle` 不写按 pipeline.toml 的式型缺省；`facing` 90 打身侧、180 打身后 | 见左 |
+| `knockback` | 击退倍率 | 0 |
+| `break_shield` | 破盾（挡后盾冷却 2 秒） | false |
+| `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
+| `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |
+| `body` | 身体加成：`{ muscles = ["arm","core","legs"], ability = "force"/"burst"/"endurance", range = [下, 上] }`。不写按 pipeline.toml 的式型缺省，带上步的另加腿和爆发。**必须能落到非空**（用户 12-03）。由 `pipeline.toml` 的 `[catalog] effects_fields` 开关决定写不写目录 `body_scaling`（缺省关：效果库合进 Framework 主线前写进去会解析失败；0.1.1 前要打开），开时：arm 读持剑臂槽、legs 读双腿槽（没上步的加一个可选腿槽，伤了腿照样能出招，不收腿的体力），core 人体仓还没有躯干肌肉标签、暂不读；能力取第一项。起手时冻结系数，现在缩放挂状态的强度和时长 | 按式型 |
+| `statuses` | 命中挂状态：`[{ id, strength = 1, duration_ms = 0, chance = 1, spares_mortals = false }]`，最多 4 条，同一状态一条。`id` 只能取 pipeline.toml `[statuses].known` 里的（点穴、迟滞、冰封、中毒、内伤）；`duration_ms` 0 用状态自己的时长；`spares_mortals` 对凡人不挂。打中（真正打进伤害）才挂，盾挡、守式整下接住都不挂 | 无 |
+| `deviation` | 偏离：`{ quantity, sigma, reason, pays }`。剪辑定了时刻，所以只能偏 `M`、`冷却`、`距离`；超 ±2σ 必须写 `pays` | 空 |
+| `ai` | 和式型默认 `ai_hints` 的差，字段路径同 proto，如 `"combat.surrounded_weight" = 4` | 空 |
+| `follow_up` | 承接：`{ from = 前式, start_ms, recovery_start_ratio = 0.5, after_recovery_millis = 500 }` | 空 |
 
-### 偏离 `deviation`
+## 内功心法（buff 分支，12-04）
 
-每条写「哪个量偏多少个 σ、为什么、拿什么换」：
+不握兵器、给自身挂增益的书。`book.toml` 写 `kind = "inner"`，可以不写 `weapon_tag`、`refusal_key`、`handed_prefix`；卷的 `family = "内功"`，式型 `type = "buff"`。一部书里兵器卷和内功卷不能混。
 
-```toml
-deviation = [
-  { quantity = "M", sigma = -3.0, reason = "入门式：倍率压到最低一档" , pays = "冷却 -2.5σ、周期 -2.7σ" },
-]
-```
+每式只认下面几个字段（打击那一套写了就报错）：
 
-- `quantity` 取生成器用得上的量：`M`（总倍率）、`B`（占用）、`起手`、`冷却`、`距离`、`元价`。`C`、`T`、`B/C` 由这几项算出，不单独写。
-- 生成器把 `中心 × exp(sigma × σ)` 换成数。中心和 σ 都取式型默认值文件里本档的那一行，σ 是全目录合并估的那一个。
-- 时刻按 50 ms 取整，倍率按 0.05 取整。收势 = 占用 − 起手 − 持段，持段按拍数和族默认的拍距算。
-- 超出 ±2σ 的偏离必须写 `pays`，参考报告会核对换的那一项是否真的同向偏了（F0 的补偿核对）。对不上的只列出来，不拦合并。
+| 字段 | 含义 |
+|---|---|
+| `id`、`clip`、`note`、`name_hint`、`role` | 同兵器式。剪辑不分手，PA 里只要主手那份；起手 = 剪辑**最后一段 `phases` 的末尾**（唤魔者五式都这样对上），收势 = 剪辑长 − 起手，至少 0.5 秒 |
+| `element` | 真元属性：`metal`/`wood`/`water`/`fire`/`earth`。定走哪两条经（金：肺、大肠；木：肝、胆；水：肾、膀胱；火：心、小肠；土：脾、胃），付本行真元 |
+| `tissue` | `arms`（两臂，`human:arm_muscle`）或 `legs`（两腿，`human:leg_muscle`） |
+| `peaks` | 加哪几样：`strength`、`burst`、`endurance`、`recovery`、`tempo`（动作速度：腿上是走路快，臂上是攻击、挖掘快、功法起手收势短） |
+| `deviation` | 只能偏 `峰值`、`时长`、`真元`；峰值偏的是加成那一截（峰值 − 1） |
 
-## 样例：云溪剑法·上卷
+生成的目录照唤魔者《五脏诀·养》：`category: BUFF`，本行经槽 1–4 条要开脉，肌肉槽 1–16 块；`cost` 只有 `qi`（`ATTRIBUTE_AT_LEAST_PHASE`、`BY_BALANCE`），**不收体力**，也不收脏腑做功；起手刻挂 `status_benefit`，曲线 0 → 2 秒到顶 → 时长末 5 秒退回 0。冷却 = 时长 − 2 秒（曲线没完不能再起，真元是闸）。ai 是准备式（12 格外、不挨打时放）。不出伤害类型；语言键另加 `effect.<ns>.<式>`（状态名，Gemini 写）和 `effect.<ns>.<式>.muscles`（「两臂」「两腿」，生成器直接填）；状态归进状态栏「功法」组（`assets/meridian_basic_techniques/status_groups/technique.json`，各模组同名文件会合并）。`verify` 另查 `textures/mob_effect/<式>.png`。
 
-下面这份按主线目录反写，用来核对格式：照它生成，数值应当和现在的目录一致。
+中心在 `pipeline.toml` 的 `[buff]`：时长 24 秒、真元 0.3、峰值力量 1.25、爆发 1.3、耐力 1.5、恢复 3、动作速度 1.15（没有样本，orch 12-04 定的游炁卷值，真炁卷以后再加）。
 
-```toml
-schema = 1
-book = "meridian_story:yunxi"
-volume = "meridian_story:yunxi_upper"
-family = "单手快兵"
-tier = "快兵"
-realm = "凡人"
+GameTest：每式一个用例。试剑者开本行两经，内腔真元换成本行属性（`YunxiPracticeBody.attune`），出招后核：没有新的体力做功回执、真元正好扣掉式价、状态在身上、每块绑定肌肉恰有一条修正且峰值对上。
 
-[[forms]]
-id = "meridian_story:wind_thrust"
-type = "thrust"
-role = "入门"
-deviation = [
-  { quantity = "M", sigma = -3.0, reason = "入门式：倍率压到最低一档", pays = "起手、占用、冷却都短" },
-  { quantity = "起手", sigma = -1.6, reason = "快出手，开局先手" },
-  { quantity = "B", sigma = -1.8, reason = "收势短，接普通攻击" },
-  { quantity = "冷却", sigma = -2.5, reason = "两秒一放，空档里反复用" },
-  { quantity = "距离", sigma = 1.2, reason = "直刺够得远，2.9 格" },
-]
-ai = { "maximum_distance" = 2.9 }
-motion = { amplitude = "远", arc = "小", height = "中", force = "轻" }
+## 拳掌（limb_strike 分支，12-04）
 
-[[forms]]
-id = "meridian_story:moon_lift"
-type = "rising_cut"
-role = "群体"
-targets = 2
-deviation = [
-  { quantity = "M", sigma = -0.6, reason = "扫两人，单人倍率略低" },
-  { quantity = "B", sigma = -1.1, reason = "凡人卷收短" },
-  { quantity = "冷却", sigma = -0.9, reason = "同上" },
-]
-ai = { "maximum_distance" = 1.8, "combat.surrounded_weight" = 4 }
-motion = { amplitude = "近", arc = "大", height = "低", force = "轻" }
+空手打的书（照村民《袖手拳》）。`book.toml` 写 `kind = "fist"` 和书级 `arm_rules = { require_grounded = false, base_damage = 4 }`（`ignore_held_items` 生成器总写 true；拳掌书不能再有 `held_item_rules`，Framework 开服即报错），不写 `weapon_tag`、`refusal_key`、`handed_prefix`。卷 `family = "拳掌"`，式型要在式型表里有拳掌动作（现有：`opener` 直拳、`rising_cut` 托举、`inch_power` 寸劲）。
 
-[[forms]]
-id = "meridian_story:flash_parry"
-type = "quick_parry"
-role = "功能"
-```
+每式除兵器式的 `targets`、`distance`、`facing`（只能 0 或 180）、`knockback`、`lunge`、`deviation`、`ai`、`follow_up` 外，另认：
 
-核对（中心取 11-29 按平衡树回归的值）：
+| 字段 | 含义 | 缺省 |
+|---|---|---|
+| `arm` | `FRONT_ARM`、`REAR_ARM`、`BOTH_ARMS` | 必填 |
+| `damage_type` | 伤害身份的路径部分；几式写同名就共用一个（袖手拳崩拳、背摔共用 `fist_rear_torso` 一类） | 式 ID |
+| `aim` | 伤害标签 `aim/<aim>`：`torso` 或 `head_neck` | torso |
+| `knockback_kind` | `NONE`、`PUSH`、`SIDEWAYS`、`TRIP`、`DOWN`、`LIFT`；`NONE` 配 `knockback = 0`，别的配正数 | 有击退 PUSH，没有 NONE |
+| `lift_speed` | 只有 `LIFT` 写，(0, 100] m/s | 无 |
+| `knockback_when_blocked` | 被挡时还推不推 | true |
+| `penetration` | `{ organ_share, armor_multiplier }`，各 [0, 1]（寸劲：六成进脏腑、护甲算一半） | 无 |
+| `interruptible` | 挨打会不会被打断 | true |
 
-| 式 | 量 | 式型中心 | 偏离 | 生成值 | 目录现值 |
-|---|---|---|---|---|---|
-| 追风直刺 | M | 1.475 | −3.0σ（σ=0.184） | 0.85 | 0.85 |
-| | 起手 | 0.375 s | −1.6σ（σ=0.255） | 0.25 s | 0.25 s |
-| | 冷却 | 3.0 s | −2.5σ（σ=0.165） | 2.0 s | 2.0 s |
-| 月弧轻撩 | M | 0.775 | −0.6σ | 0.70 | 0.70 |
-| | 冷却 | 3.5 s | −0.9σ | 3.0 s | 3.0 s |
-| 瞬息格剑 | 全部 | 本式型只有这一式 | 无 | 同目录 | — |
+单体（`targets = 1`）后备锥固定 60°，不写 `angle`。剪辑没有 `impact_window` 的（袖手拳那批）取**最后一段 `phases`** 当发力段，末尾为到位。每式绑两臂、两腿各六块，两笔都收体力，功率按定位取 `pipeline.toml [fist]`。伤害类型只出一份，不分主副手；标签 melee、prepaid_melee（已在起手付清手臂做功，Vanilla-Damage 不再收第二笔）、kind/blunt、aim/<aim>，`NONE` 的另进 no_knockback。GameTest 两手空着出招，核到位刻、空手剂量（`base_damage` × 倍率）、伤害身份、两臂两腿 12 块一笔做功、不动真元。
 
-上卷三式都是凡人式，`cost = "肌肉"` 是缺省，不用写。追风直刺、月弧轻撩现在缺 `ai_hints`，样例的 `ai` 一栏就是补上去的值；F2 的结构检查会要求补。
+**回归（12-04）**：用式卡重出袖手拳的崩拳、撩天、寸劲三式，和村民仓现有目录逐字段比，书级 `arm_rules` 一致，每式 54–59 项相同。不同的都出在流水线规矩上，不是写法：倍率（12-02「强过原版」兜底）、起手和收势（剪辑最后一段 phase 末，比手写晚 50–150 ms）、撩天距离和两式冷却（拳掌没有样本，借重劈档）、崩拳那下只给速度不限距离的冲步（式卡的 `lunge` 一定限距离）、寸劲多一条 `learn_requires_open_meridians`。背摔、缠腕（擒拿）和打木桩（练功）不进流水线。
 
-## 生成器要校验的
+## 双手清单（12-04 拿掉，待 Framework 放行后还原）
 
-- `type` 在式型表里；`family` 在式型的 `families` 里，否则这一式要走新族（新族归 Astra 或 Opus）。
-- 每式的效果都能从 `technique.proto` 的现有 `TechniqueEffect` 里选出来；做不到的整卷单独写规划，不进流水线。
-- `deviation` 的量名、`ai` 的字段路径都认得；超出 ±2σ 的写了 `pays`。
-- 凡人卷没有真元费和状态。
+Framework 主线不许显式主副手伤害身份配 `can_two_hand`，所以 12-04 把下面 5 式的双手拿掉了。orch 已把「允许显式身份配双手」（比如加一对双手专用伤害身份）排成 Framework 的小活。合进主线后按这里还原：
+
+1. 生成器：把 `check_book` 里「two_hand 不进流水线」那条拒绝，改成按 Framework 版本放行。目录写法按 Framework 新字段改（比如双手身份），伤害类型文件和标签照主副手一样生成。自测 `test_check_accepts_card_and_rejects_bad_ones` 里的双手断言跟着改。
+2. 式卡：`grep -rn "双手待框架" <内容仓>/docs/cards/`。
+   - 「`# 双手待框架：two_hand = …`」去掉前缀，恢复成字段。
+   - 「`# 双手待框架，原 note：…`」「原卷注」换回原文，再删掉这行。
+
+   | 书 | 卷 | 式 | two_hand |
+   |---|---|---|---|
+   | 太极 | taiji_chuansuo | taiji_ape_fruit（白猿献果） | 1.35 |
+   | 太极 | taiji_guiyuan | taiji_ivory_tablet（手捧牙笏） | 1.3 |
+   | 刀 1 | saber_upper | saber_cleave | 1.3 |
+   | 刀 1 | saber_lower | saber_split | 1.4 |
+   | 刀 1 | saber_lower | saber_wheel | 1.2 |
+3. 文字：中英各 9 个键恢复原文。原文在 `Kizuna-remote-session/handoff/i5-c4-c8-work/massprod/{taiji,saber}-lore.selected.before-twohand.json`：拷回 `*-lore.selected.json`，再 `lore --apply --force`。
+   - 太极：`codex.power…taiji_chuansuo`、`taiji_ape_fruit.note`、`taiji_ivory_tablet.note`。
+   - 刀：`book…saber.note`、`codex.power…saber_upper`、`saber_cleave.note`、`saber_upper.studied.3`、`saber_split.note`、`saber_wheel.note`。
+4. 书注：太极 `book.toml` 第 3 行「上步、双手加力、绕身群击」；刀 `book.toml` 第 2 行「区分点：双手握刀加力（三式可双手）、劈要破盾」、第 5 行 lore「双手抱刀时力沉」。
+5. `gen` 两部，`verify`，重跑 `'*:*_card_game_test_*'`。
+
+## 数值怎么出
+
+- 倍率 = 式型 M 中心 × exp(σ × 偏离) × `power_scale`，群体按人数打折，再按定位兜底（12-02「强过原版」：单次 ≥ 1.8 倍，收尾 ≥ 2.5 倍）。取 0.05。
+- 冷却 = 冷却中心 × exp(σ × 偏离)，取 250 ms。
+- 距离不写时 = 距离中心 × exp(σ × 偏离)，取 0.1 格；`ai_hints.maximum_distance` 取式型缺省和打击距离的较小者（L3）。
+- 体力：持剑臂三块，每块按定位的功率 × 发力段秒数；上步另加双腿六块一笔。
+- `ai_hints` 照式型默认，打身后的加 `target_behind_weight`、群体加 `surrounded_weight`、破盾加 `target_shielding_weight`，最后叠式卡的 `ai`。
+
+## 不进流水线的
+
+- 式型 `held_guard`（持守格）：通用格挡（规划 34）全游戏只此一式。
+- 擒拿、摔（`grapple`、`throw`）和练功（`practice`）：袖手拳的背摔、缠腕、打木桩都是手写，流水线只出 `limb_strike`。
+- 双手握持加力（`two_hand`）：见上表，等 Framework 允许显式身份配双手。
+- 框架还没有的效果：吸内力、暗器投掷、拉拽（效果库第 2–4 项做完再登记）。点穴、内伤、中毒、冰冻、减速已能用 `statuses` 写。
+- 多拍式：太极剑和现有剪辑都是一拍；多拍剪辑的时刻读法等第一部多拍书再加。
+
+## 样例
+
+《太极剑式剑谱》：`Kizuna-Meridian-Story-Addon/docs/cards/taiji/`，五卷三十式。

@@ -1,0 +1,387 @@
+"""式卡骨架生成器自测：用一部两式小书和假 PA 索引，在临时目录里跑 check、gen、verify。"""
+
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import catalog_schema  # noqa: E402
+import technique_card as tc  # noqa: E402
+from technique_catalog import parse  # noqa: E402
+
+BOOK = """schema = 1
+namespace = "demo"
+book = "demo_sword"
+weapon_tag = "minecraft:swords"
+refusal_key = "technique.demo.sword_required"
+handed_prefix = "demo:demo_"
+lore = "测试书"
+humanoid = [{ species = "minecraft:vindicator", tier = "true_qi", volume = "demo_upper", chance = 0.5 }]
+
+[gametest]
+dir = "fabric/src/gametest/java"
+package = "dev.kizuna.demo"
+class = "DemoCardGameTest"
+"""
+
+VOLUME = """schema = 1
+volume = "demo_upper"
+order = 1
+realm = "游炁"
+tier = "快兵"
+family = "单手快兵"
+sources = [{ kind = "drop", entity = "minecraft:vindicator", chance = 0.2, note = "掉落" },
+           { kind = "tag", tag = "demo:pool", note = "池子" }]
+
+[[forms]]
+id = "demo_thrust"
+type = "thrust"
+role = "入门"
+clip = "demo_a"
+
+[[forms]]
+id = "demo_sweep"
+type = "sweep"
+role = "群体"
+clip = "demo_b"
+targets = 3
+angle = 360
+knockback = 0.5
+lunge = { distance = 1.5 }
+follow_up = [{ from = "demo_thrust", start_ms = 250 }]
+"""
+
+
+class GeneratorTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.repo = self.root / "repo"
+        res = self.repo / "fabric/src/main/resources"
+        (res / "assets/demo/lang").mkdir(parents=True)
+        (res / "assets/demo/lang/zh_cn.json").write_text('{\n  "a": "甲"\n}\n', encoding="utf-8")
+        (res / "assets/demo/lang/en_us.json").write_text('{\n  "a": "A"\n}\n', encoding="utf-8")
+        (res / "fabric.mod.json").write_text(
+            '{\n  "id": "demo",\n  "custom": {\n    "meridian_technique:catalogs": ["data/demo/old.txtpb"]\n  }\n}\n',
+            encoding="utf-8")
+        tags = res / "data/meridian/tags/damage_type"
+        tags.mkdir(parents=True)
+        (tags / "melee.json").write_text('{\n  "values": [\n    "demo:old_main_hand"\n  ]\n}\n', encoding="utf-8")
+        gt = self.repo / "fabric/src/gametest/resources"
+        gt.mkdir(parents=True)
+        (gt / "fabric.mod.json").write_text('{\n  "entrypoints": {\n    "fabric-gametest": [\n      "x.Old"\n    ]\n  }\n}\n',
+                                            encoding="utf-8")
+        self.book = self.repo / "docs/cards/demo_sword"
+        self.book.mkdir(parents=True)
+        (self.book / "book.toml").write_text(BOOK, encoding="utf-8")
+        (self.book / "demo_upper.card.toml").write_text(VOLUME, encoding="utf-8")
+        self.pa = self.root / "pa"
+        assets = self.pa / "src/main/resources/assets/kizuna_players_animation"
+        (assets / "animations").mkdir(parents=True)
+        index = []
+        for clip, hit, length in (("demo_a", 0.6, 0.9), ("demo_b", 0.75, 1.2)):
+            for suffix in ("", "_off"):
+                index.append({"id": clip + suffix, "impact_window": [hit - 0.15, hit]})
+                (assets / f"animations/{clip}{suffix}.animation.json").write_text(json.dumps(
+                    {"animations": {f"x.{clip}{suffix}": {"animation_length": length}}}), encoding="utf-8")
+        (assets / "player_anim_index.json").write_text(json.dumps({"animations": index}), encoding="utf-8")
+        self.rules = tc.Rules.load()
+
+    def tearDown(self):
+        shutil.rmtree(self.root)
+
+    def gen(self):
+        book = tc.load_book(self.book)
+        tree = tc.Tree(book.repo)
+        clocks, nums, text = tc.compute(book, self.rules, self.pa, tree)
+        tc.generate(book, self.rules, self.pa, tree, clocks, nums, text)
+        return book, tree, clocks, nums
+
+    def test_check_accepts_card_and_rejects_bad_ones(self):
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        bad = VOLUME.replace('type = "thrust"', 'type = "held_guard"').replace(
+            '{ kind = "tag", tag = "demo:pool", note = "池子" }', "")
+        (self.book / "demo_upper.card.toml").write_text(bad.replace(",\n           ]", "]"), encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+        self.assertIn("不进流水线", errors)
+        self.assertIn("来源不足两条", errors)
+        two_hand = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\ntwo_hand = 1.3')
+        (self.book / "demo_upper.card.toml").write_text(two_hand, encoding="utf-8")
+        # Framework 主线：显式主副手伤害身份不能启用双手握持，生成出来开服就报错。
+        self.assertIn("two_hand 不进流水线", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+
+    def test_twist_required_once_playstyle_set_and_lands_in_report_not_catalog(self):
+        # 用户 12-05：每式除了伤害还做一件事；书写了 playstyle，打人的式缺 twist 就不收。
+        (self.book / "book.toml").write_text(BOOK.replace('lore = "测试书"', 'lore = "测试书"\nplaystyle = "抢先手"'),
+                                             encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+        self.assertIn("demo_thrust：书写了 playstyle", errors)
+        twisted = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\n'
+                                 'twist = { kind = "落点", effect = "低头落腿", part = "躯干", low = "腿", high = "头" }'
+                                 ).replace('clip = "demo_b"', 'clip = "demo_b"\n'
+                                           'twist = { kind = "时机", sub = "截击", effect = "起手内打断" }')
+        (self.book / "demo_upper.card.toml").write_text(twisted, encoding="utf-8")
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        bad = twisted.replace('sub = "截击"', 'sub = "逼退"').replace('part = "躯干"', 'part = "肚子"')
+        (self.book / "demo_upper.card.toml").write_text(bad, encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+        self.assertIn("时机的 twist.sub", errors)
+        self.assertIn("twist.part 应为", errors)
+        (self.book / "demo_upper.card.toml").write_text(twisted, encoding="utf-8")
+        book, tree, _, _ = self.gen()
+        report = (self.book / "generated.md").read_text(encoding="utf-8")
+        self.assertIn("打法：抢先手", report)
+        self.assertIn("| demo_sweep | 时机·截击 | 起手内打断 |", report)
+        self.assertIn("躯干｜低→腿 仰→头", report)
+        catalog = (self.repo / "fabric/src/main/resources" / book.catalog).read_text(encoding="utf-8")
+        self.assertNotIn("截击", catalog)
+
+    def test_generates_parseable_catalog_with_clip_timing_and_stamina_only_cost(self):
+        book, tree, clocks, nums = self.gen()
+        text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        self.assertEqual(len(catalog["definitions"]), 2)
+        self.assertEqual(clocks["demo_thrust"].warmup, 600)
+        self.assertEqual(clocks["demo_thrust"].recovery, 300)
+        self.assertNotIn("qi {", text)  # 外功只耗体力
+        self.assertIn('slot_id: "leg_muscles"', text)  # 上步另收腿
+        self.assertIn("learn_requires_open_meridians: true", text)  # 游炁卷只当学的门槛
+        self.assertIn('scroll_drops { entity_type: "minecraft:vindicator" chance: 0.2 }', text)
+        self.assertGreaterEqual(nums["demo_thrust"].multiplier, self.rules.pipeline["power"]["floor"]["入门"])
+        self.assertIn("ai_hints", text)
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
+        # Framework 扇区朝向 (-sin, cos)，enemy 的 right 取 x 负向：打身侧（facing 90）的目标要放在 +sin 那边，12-04 放反过。
+        self.assertIn("enemy(test, player, Math.sin(radians) * reach", java)
+
+    def test_effects_fields_off_writes_neither_and_master_proto_parses(self):
+        # orch 12-03 定 B：开关缺省关，书先合；关时目录里不出现效果库的新字段，Framework 主线的 proto 能解析。
+        self.assertFalse(tc.effects_fields(self.rules))
+        self.gen()
+        text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
+        self.assertNotIn("body_scaling", text)
+        self.assertNotIn("target_statuses", text)
+        card = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\nstatuses = [{ id = "meridian_technique:poison" }]')
+        (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+        self.assertIn("effects_fields", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+        if not catalog_schema.available() or not catalog_schema.TECHNIQUE.exists():
+            self.skipTest("没有 protoc 或 Framework 主线树，跳过真 proto 解析")
+        cls = catalog_schema.message_class(work=self.root / "schema")
+        self.assertIsNone(catalog_schema.parse_error(text, cls))
+        self.assertIn("body_scaling", catalog_schema.parse_error(text.replace("  category: ATTACK", "  category: ATTACK\n  body_scaling { ability: BURST }", 1), cls))
+
+    def test_statuses_and_body_scaling_reach_the_catalog(self):
+        # 效果库第 1 项：式卡 statuses 进 weapon_strike.target_statuses，body 进 body_scaling；未登记的状态 ID 报错。
+        self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
+        card = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\nstatuses = [{ id = "meridian_technique:poison", '
+                              'strength = 1.5, duration_ms = 4000, chance = 0.5 }]')
+        (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        self.gen()
+        text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        thrust, sweep = catalog["definitions"]
+        strike = [e for e in thrust["effects"] if "weapon_strike" in e][0]["weapon_strike"][0]
+        status = strike["target_statuses"][0]
+        self.assertEqual(status["status_id"], ["meridian_technique:poison"])
+        self.assertEqual(status["duration_millis"], ["4000"])
+        self.assertEqual(thrust["body_scaling"][0]["slot_ids"], ["sword_arm"])
+        self.assertEqual(thrust["body_scaling"][0]["ability"], ["BURST"])
+        self.assertEqual(sweep["body_scaling"][0]["slot_ids"], ["sword_arm", "leg_muscles"])  # 横扫 arm/core/legs，core 不读
+        bad = card.replace("meridian_technique:poison", "demo:unknown")
+        (self.book / "demo_upper.card.toml").write_text(bad, encoding="utf-8")
+        self.assertIn("没登记", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+
+    def test_existing_files_only_grow_and_second_run_writes_nothing(self):
+        self.gen()
+        res = self.repo / "fabric/src/main/resources"
+        melee = (res / "data/meridian/tags/damage_type/melee.json").read_text(encoding="utf-8")
+        self.assertTrue(melee.startswith('{\n  "values": [\n    "demo:old_main_hand",\n    "demo:demo_thrust_main_hand"'))
+        mod = json.loads((res / "fabric.mod.json").read_text(encoding="utf-8"))
+        self.assertEqual(mod["custom"]["meridian_technique:catalogs"], ["data/demo/old.txtpb", "data/demo/demo_sword.txtpb"])
+        self.assertEqual(mod["custom"]["meridian_humanoid:volumes"], "data/demo/humanoid_volumes.toml")
+        zh = json.loads((res / "assets/demo/lang/zh_cn.json").read_text(encoding="utf-8"))
+        self.assertEqual(zh["a"], "甲")
+        self.assertEqual(zh["technique.demo.demo_sweep"], tc.PLACEHOLDER)
+        self.assertIn('"demo:demo_upper_scroll"', (res / "data/demo/tags/item/pool.json").read_text(encoding="utf-8"))
+        _, tree, _, _ = self.gen()
+        self.assertEqual(tree.written, [])
+
+    def test_verify_reports_placeholders_and_missing_icons_then_passes(self):
+        self.gen()
+        errors = tc.verify(tc.load_book(self.book), self.rules, self.pa, self.root / "no-human")
+        self.assertTrue(any("占位未换" in e for e in errors))
+        self.assertTrue(any("缺图" in e for e in errors))
+        book = tc.load_book(self.book)
+        res = self.repo / "fabric/src/main/resources"
+        for path in tc.lang_paths(book, tc.Tree(self.repo)):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            for key in tc.lang_keys(book):
+                data[key] = key + "-文字"
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tex = res / "assets/demo/textures"
+        for n, rel in enumerate(["gui/technique/demo_thrust.png", "gui/technique/demo_sweep.png",
+                                 "item/demo_upper_scroll.png", "gui/scroll/demo_upper.png"]):
+            (tex / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tex / rel).write_bytes(b"png" + bytes([n]))
+        self.gen()  # 目录里的式名跟上语言键
+        self.assertEqual(tc.verify(tc.load_book(self.book), self.rules, self.pa, self.root / "no-human"), [])
+        (tex / "gui/technique/demo_sweep.png").write_bytes(b"png" + bytes([0]))
+        errors = tc.verify(tc.load_book(self.book), self.rules, self.pa, self.root / "no-human")
+        self.assertTrue(any("同一份字节" in e for e in errors))
+
+    def test_inner_book_spends_element_qi_and_writes_status_benefit(self):
+        # 内功心法（buff 分支）：不握兵器、不出伤害类型；耗本行真元、不收体力；状态挂在一组肌肉上，起手 = 剪辑最后一段 phase 末。
+        inner = self.repo / "docs/cards/demo_breath"
+        inner.mkdir(parents=True)
+        (inner / "book.toml").write_text('schema = 1\nkind = "inner"\nnamespace = "demo"\nbook = "demo_breath"\n'
+                                         'lore = "内功"\n\n[gametest]\ndir = "fabric/src/gametest/java"\n'
+                                         'package = "dev.kizuna.demo"\nclass = "DemoBreathCardGameTest"\n', encoding="utf-8")
+        card = """schema = 1
+volume = "breath_upper"
+order = 1
+realm = "游炁"
+tier = "快兵"
+family = "内功"
+sources = [{ kind = "drop", entity = "minecraft:witch", chance = 0.05, note = "掉落" },
+           { kind = "tag", tag = "demo:pool", note = "池子" }]
+
+[[forms]]
+id = "breath_wind"
+type = "buff"
+clip = "demo_breath"
+element = "wood"
+tissue = "legs"
+peaks = ["tempo"]
+deviation = [{ quantity = "时长", sigma = -1, reason = "快而短" }]
+"""
+        (inner / "breath_upper.card.toml").write_text(card, encoding="utf-8")
+        assets = self.pa / "src/main/resources/assets/kizuna_players_animation"
+        index = json.loads((assets / "player_anim_index.json").read_text(encoding="utf-8"))
+        index["animations"].append({"id": "demo_breath", "phases": [[0.0, 0.6], [1.2, 1.8]]})
+        (assets / "player_anim_index.json").write_text(json.dumps(index), encoding="utf-8")
+        (assets / "animations/demo_breath.animation.json").write_text(json.dumps(
+            {"animations": {"x.demo_breath": {"animation_length": 2.5}}}), encoding="utf-8")
+        book = tc.load_book(inner)
+        self.assertEqual(tc.check_book(book, self.rules), [])
+        tree = tc.Tree(book.repo)
+        clocks, nums, text = tc.compute(book, self.rules, self.pa, tree)
+        tc.generate(book, self.rules, self.pa, tree, clocks, nums, text)
+        self.assertEqual((clocks["breath_wind"].warmup, clocks["breath_wind"].recovery), (1800, 700))
+        n = nums["breath_wind"]
+        self.assertEqual(n.cooldown, n.duration - 2000)
+        self.assertLess(n.duration, 24000)
+        res = self.repo / "fabric/src/main/resources"
+        text = (res / "data/demo/demo_breath.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        self.assertEqual(catalog["definitions"][0]["category"], ["BUFF"])
+        self.assertNotIn("held_item_rules", text)
+        self.assertNotIn("work {", text)  # 内功不收体力
+        self.assertIn('attribute: "meridian:wood"', text)
+        self.assertIn('tags: "human:meridian_wood"', text)
+        self.assertIn('tags: "human:leg_muscle"', text)
+        self.assertIn("tempo_peak { value: 1.15 unit: RATIO }", text)
+        self.assertFalse((res / "data/demo/damage_type/breath_wind_main_hand.json").exists())
+        self.assertIn('"demo:breath_wind"', (res / "assets/meridian_basic_techniques/status_groups/technique.json").read_text(encoding="utf-8"))
+        zh = json.loads((res / "assets/demo/lang/zh_cn.json").read_text(encoding="utf-8"))
+        self.assertEqual(zh["effect.demo.breath_wind.muscles"], "两腿")
+        self.assertEqual(zh["effect.demo.breath_wind"], tc.PLACEHOLDER)
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoBreathCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertIn("Qi.QiAttribute.WOOD", java)
+        self.assertIn('"left_liver_meridian", "left_gallbladder_meridian", "right_liver_meridian"', java)
+        errors = tc.verify(book, self.rules, self.pa, self.root / "no-human")
+        self.assertTrue(any("mob_effect/breath_wind.png" in e for e in errors))
+        self.assertFalse(any("副手" in e or "手别" in e for e in errors))
+        if catalog_schema.available() and catalog_schema.TECHNIQUE.exists():
+            self.assertIsNone(catalog_schema.parse_error(text, catalog_schema.message_class(work=self.root / "schema")))
+        bad = card.replace('peaks = ["tempo"]', 'peaks = ["speed"]\nknockback = 1').replace('realm = "游炁"', 'realm = "凡人"')
+        (inner / "breath_upper.card.toml").write_text(bad, encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(inner), self.rules))
+        for expected in ("peaks 应为", "不收打击字段", "凡人卷不能放"):
+            self.assertIn(expected, errors)
+
+    def test_fist_book_writes_arm_rules_and_limb_strike(self):
+        # 拳掌（limb_strike 分支）：书级 arm_rules、不写持物规则；两臂两腿各六块收体力；一个伤害身份不分手，几式可共用；
+        # 剪辑没有 impact_window 时取最后一段 phase。照 Framework TechniqueLimbStrikes 的开服校验查卡。
+        fist = self.repo / "docs/cards/demo_fist"
+        fist.mkdir(parents=True)
+        (fist / "book.toml").write_text('schema = 1\nkind = "fist"\nnamespace = "demo"\nbook = "demo_fist"\n'
+                                        'arm_rules = { require_grounded = false, base_damage = 4 }\n\n[gametest]\n'
+                                        'dir = "fabric/src/gametest/java"\npackage = "dev.kizuna.demo"\n'
+                                        'class = "DemoFistCardGameTest"\n', encoding="utf-8")
+        card = """schema = 1
+volume = "fist_upper"
+order = 1
+realm = "凡人"
+tier = "重兵"
+family = "拳掌"
+sources = [{ kind = "drop", entity = "minecraft:villager", chance = 0.1, note = "掉落" },
+           { kind = "tag", tag = "demo:pool", note = "池子" }]
+
+[[forms]]
+id = "fist_jab"
+type = "opener"
+role = "入门"
+clip = "demo_fist"
+arm = "REAR_ARM"
+damage_type = "fist_torso"
+knockback = 0.6
+
+[[forms]]
+id = "fist_lift"
+type = "rising_cut"
+role = "群体"
+clip = "demo_fist"
+arm = "BOTH_ARMS"
+damage_type = "fist_torso"
+knockback_kind = "LIFT"
+knockback = 0.3
+lift_speed = 8
+penetration = { organ_share = 0.6, armor_multiplier = 0.5 }
+"""
+        (fist / "fist_upper.card.toml").write_text(card, encoding="utf-8")
+        assets = self.pa / "src/main/resources/assets/kizuna_players_animation"
+        index = json.loads((assets / "player_anim_index.json").read_text(encoding="utf-8"))
+        index["animations"].append({"id": "demo_fist", "phases": [[0.2, 0.5], {"id": "hit", "start": 0.7, "end": 0.9}]})
+        (assets / "player_anim_index.json").write_text(json.dumps(index), encoding="utf-8")
+        (assets / "animations/demo_fist.animation.json").write_text(json.dumps(
+            {"animations": {"x.demo_fist": {"animation_length": 2.0}}}), encoding="utf-8")
+        book = tc.load_book(fist)
+        self.assertEqual(tc.check_book(book, self.rules), [])
+        tree = tc.Tree(book.repo)
+        clocks, nums, text = tc.compute(book, self.rules, self.pa, tree)
+        tc.generate(book, self.rules, self.pa, tree, clocks, nums, text)
+        self.assertEqual((clocks["fist_jab"].warmup, clocks["fist_jab"].recovery), (900, 1100))
+        res = self.repo / "fabric/src/main/resources"
+        text = (res / "data/demo/demo_fist.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        self.assertNotIn("held_item_rules", text)
+        self.assertIn("base_damage { value: 4 unit: DAMAGE_POINT }", text)
+        self.assertEqual(text.count('slot_id: "arm_muscles"'), 2)
+        self.assertEqual(text.count('slot_id: "leg_muscles"'), 2)
+        self.assertIn("knockback_kind: LIFT", text)
+        self.assertIn("lift_speed { value: 8 unit: METERS_PER_SECOND }", text)
+        self.assertIn("organ_share { value: 0.6 unit: RATIO }", text)
+        self.assertEqual(text.count('damage_type_id: "demo:fist_torso"'), 2)
+        self.assertIn("angle { value: 60 unit: DEGREE }", text)  # 单体后备锥
+        self.assertEqual(len(catalog["definitions"]), 2)
+        damage = res / "data/demo/damage_type"
+        self.assertEqual(sorted(p.name for p in damage.iterdir()), ["fist_torso.json"])
+        tags = res / "data/meridian/tags/damage_type"
+        self.assertIn('"demo:fist_torso"', (tags / "kind/blunt.json").read_text(encoding="utf-8"))
+        self.assertFalse((tags / "off_hand.json").exists())
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoFistCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertIn("BARE = 4.0", java)
+        self.assertIn('"demo:fist_torso"', java)
+        if catalog_schema.available() and catalog_schema.TECHNIQUE.exists():
+            self.assertIsNone(catalog_schema.parse_error(text, catalog_schema.message_class(work=self.root / "schema")))
+        bad = card.replace('lift_speed = 8', '').replace('knockback = 0.6', 'knockback = 0.6\nangle = 40\ntwo_hand = 1.2')
+        (fist / "fist_upper.card.toml").write_text(bad, encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(fist), self.rules))
+        for expected in ("LIFT 要写 lift_speed", "后备锥固定 60", "不收这些字段"):
+            self.assertIn(expected, errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -75,6 +76,35 @@ public final class TechniqueWorldTargets {
     public static boolean inStrikeSector(LivingEntity actor, LivingEntity target, WeaponStrike strike,
                                          float facingYaw) {
         return inStrikeSector(actor, target.position(), strike, facingYaw);
+    }
+
+    /** 钉击钉住的人和钉住那一刻他站的地方。 */
+    record Pin(LivingEntity target, Vec3 at) {
+    }
+
+    static BiPredicate<LivingEntity, Vec3> dodgeRule(LivingEntity actor, WeaponStrike strike,
+                                                     Predicate<LivingEntity> hostile, float facingYaw,
+                                                     Optional<Pin> pin) {
+        // 闪避按这一击选人的同一套规则判。钉击只打钉住的那一个人，而且他离钉住处不超过容许的漂移：
+        // 扇区里其余的人站哪儿都不会被选上；钉住的人挪出漂移，这一剑刺空，正是这一式设计里的躲法。
+        BiPredicate<LivingEntity, Vec3> geometry = (target, position) -> wouldStrike(actor, strike, hostile,
+                facingYaw, target, position);
+        if (!strike.hasPinnedDrift()) {
+            return geometry;
+        }
+        if (pin.isEmpty()) {
+            return (target, position) -> false;
+        }
+        Pin held = pin.orElseThrow();
+        return (target, position) -> target == held.target() && withinPinnedDrift(strike, held.at(), position)
+                && geometry.test(target, position);
+    }
+
+    static boolean withinPinnedDrift(WeaponStrike strike, Vec3 pinnedAt, Vec3 position) {
+        // 钉住的人只按水平挪动量算漂移，上下不算。
+        Vec3 drift = position.subtract(pinnedAt).multiply(1, 0, 1);
+        double limit = strike.getPinnedDrift().getValue();
+        return drift.lengthSqr() <= limit * limit;
     }
 
     static boolean wouldStrike(LivingEntity actor, WeaponStrike strike, Predicate<LivingEntity> hostile,

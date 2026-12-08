@@ -141,13 +141,10 @@ public final class TechniqueWorldEffects {
                 .map(LivingEntity::getStringUUID)
                 .filter(selected::contains)
                 .toList();
-        // 钉击只打钉住的那一个人，扇区里其余的人本来就不在这一击里，不参与闪避裁定。
-        if (!strike.getReleaseBoundArm() && !strike.getCutBoundArm() && !strike.hasPinnedDrift()) {
-            float facing = frozenFacing(hits);
-            TechniqueDodges.resolve(actor, effect, hostile,
-                    (target, origin) -> TechniqueWorldTargets.wouldStrike(actor, strike, hostile, facing, target,
-                            origin),
-                    candidates);
+        // 钉击只认钉住的那一个人挪出漂移算躲开，扇区里其余的人不参与闪避裁定。
+        if (!strike.getReleaseBoundArm() && !strike.getCutBoundArm()) {
+            TechniqueDodges.resolve(actor, effect, hostile, TechniqueWorldTargets.dodgeRule(actor, strike, hostile,
+                    frozenFacing(hits), pinOf(hits)), candidates);
         }
         var scope = new TechniqueStrikeScope.Strike(effect, data.stack(), struck, data.source());
         Runnable hitWork = () -> hitTargets(candidates, selected, hits, data, effect);
@@ -195,12 +192,18 @@ public final class TechniqueWorldEffects {
         if (pinned == null || !inSector.contains(pinned)) {
             return List.of();
         }
-        Vec3 drift = pinned.position().subtract(hits.pinnedAt).multiply(1, 0, 1);
-        double limit = strike.getPinnedDrift().getValue();
-        if (drift.lengthSqr() > limit * limit) {
+        if (!TechniqueWorldTargets.withinPinnedDrift(strike, hits.pinnedAt, pinned.position())) {
             return List.of();
         }
         return List.of(pinned);
+    }
+
+    private static Optional<TechniqueWorldTargets.Pin> pinOf(CastHits hits) {
+        // 本次施放钉住过人才有；扇区里没人时钉空，随后的钉击谁也选不上。
+        if (hits.pinned == null || hits.pinnedAt == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new TechniqueWorldTargets.Pin(hits.pinned, hits.pinnedAt));
     }
 
     private List<LivingEntity> assisted(EffectIntent effect, WeaponStrike strike, Float frozenFacing) {

@@ -12,6 +12,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import java.util.List;
+import java.util.Optional;
 
 import static dev.kizuna.meridian.technique.server.TechniqueGameTestTicks.DEFAULT_TIMEOUT;
 
@@ -27,6 +28,12 @@ public final class TechniqueWorldTargetsGameTest {
     private static final double SIDESTEP_METERS = 3;
     private static final double SECTOR_STAND_DISTANCE = 2;
     private static final double RETREAT_METERS = 3;
+    /** 钉击容许钉住的人挪动的水平距离，与清江渡头席的顿剑直刺同值。 */
+    private static final double PINNED_DRIFT = 0.6;
+    /** 错步横挪一格，挪出钉击的漂移但仍在扇区里。 */
+    private static final double PINNED_SIDESTEP = 1;
+    /** 小于漂移的挪动，这一剑照样刺中。 */
+    private static final double PINNED_SHUFFLE = 0.3;
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void singleTargetUsesCollisionIntersectionWithinReach(GameTestHelper context) {
@@ -117,6 +124,58 @@ public final class TechniqueWorldTargetsGameTest {
         var strike = strike(StrikeShape.SECTOR, SECTOR_ANGLE);
         context.assertTrue(evaded(actor, strike, evader, origin, List.of()), "退出扇区的一步没有算成躲开");
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pinnedTargetSteppingPastDriftIsEvasion(GameTestHelper context) {
+        // 钉击钉住了他，起手后他错步横挪出漂移，人还在扇区里，这一剑刺空：这正是钉击设计里的躲法，要算躲开。
+        LivingEntity actor = actor(context);
+        Vec3 origin = actor.position().add(0, 0, SECTOR_STAND_DISTANCE);
+        LivingEntity evader = zombie(context, origin.add(PINNED_SIDESTEP, 0, 0));
+        var strike = pinnedStrike();
+        var pin = Optional.of(new TechniqueWorldTargets.Pin(evader, origin));
+        context.assertTrue(evadedPinned(actor, strike, evader, origin, pin), "钉住的人错步挪出漂移没有算成躲开");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pinnedTargetShufflingWithinDriftIsNotEvasion(GameTestHelper context) {
+        // 钉住的人只挪了漂移以内的一点，这一剑照样刺中他，不算躲开。
+        LivingEntity actor = actor(context);
+        Vec3 origin = actor.position().add(0, 0, SECTOR_STAND_DISTANCE);
+        LivingEntity evader = zombie(context, origin.add(PINNED_SHUFFLE, 0, 0));
+        var strike = pinnedStrike();
+        var pin = Optional.of(new TechniqueWorldTargets.Pin(evader, origin));
+        context.assertFalse(evadedPinned(actor, strike, evader, origin, pin), "漂移以内的挪动算成了躲开");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void bystanderLeavingPinnedSectorIsNotEvasion(GameTestHelper context) {
+        // 钉住的是别人，扇区里的旁人这一击本来就选不上，他退出扇区也没躲开什么。
+        LivingEntity actor = actor(context);
+        Vec3 pinnedAt = actor.position().add(0, 0, SECTOR_STAND_DISTANCE);
+        LivingEntity pinned = zombie(context, pinnedAt);
+        Vec3 origin = actor.position().add(PINNED_SIDESTEP, 0, SECTOR_STAND_DISTANCE);
+        LivingEntity bystander = zombie(context, actor.position().add(0, 0, -RETREAT_METERS));
+        var strike = pinnedStrike();
+        var pin = Optional.of(new TechniqueWorldTargets.Pin(pinned, pinnedAt));
+        context.assertFalse(evadedPinned(actor, strike, bystander, origin, pin), "钉击扇区里的旁人退开算成了躲开");
+        context.succeed();
+    }
+
+    private static boolean evadedPinned(LivingEntity actor, WeaponStrike strike, LivingEntity evader, Vec3 origin,
+                                        Optional<TechniqueWorldTargets.Pin> pin) {
+        // 和兵器执行器同一种接法：钉击这一刻谁都没刺中，闪避按钉击的选人规则判。
+        var rule = TechniqueWorldTargets.dodgeRule(actor, strike, entity -> true, FORWARD_YAW, pin);
+        return TechniqueDodges.evaded(evader, origin, rule, List.of());
+    }
+
+    private static WeaponStrike pinnedStrike() {
+        // 扇区钉击：扇区与普通扇区同宽，另带钉住后容许的漂移。
+        return strike(StrikeShape.SECTOR, SECTOR_ANGLE).toBuilder()
+                .setPinnedDrift(quantity(PINNED_DRIFT, Unit.METER))
+                .build();
     }
 
     private static boolean evaded(LivingEntity actor, WeaponStrike strike, LivingEntity evader, Vec3 origin,

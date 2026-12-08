@@ -2096,9 +2096,17 @@ public final class TechniqueService {
     }
 
     public static final class PrerequisiteVolumeException extends IllegalArgumentException {
+        private final String volumeId;
+
         public PrerequisiteVolumeException(String volumeId) {
-            // 命令直接展示可操作的前置卷身份，调用方无需解析内部校验路径。
+            // 命令直接展示可操作的前置卷身份，调用方无需解析内部校验路径；给玩家看的卷名由调用方按 volumeId 查。
             super("请先学会前置卷：" + volumeId);
+            this.volumeId = volumeId;
+        }
+
+        /** 缺的那一卷的 ID。 */
+        public String volumeId() {
+            return volumeId;
         }
     }
 

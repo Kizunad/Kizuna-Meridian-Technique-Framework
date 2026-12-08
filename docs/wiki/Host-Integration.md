@@ -128,7 +128,9 @@ Fabric 装配纯 Java `TechniqueService`，负责主线程 tick、学会命令�
 - `meridian_technique:codex_completed`：所有有卷轴的书都凑齐了。
 
 核对时机是 `KNOWN_CHANGED` 发生时和玩家进服时；原版只授予还没完成的进度，重复核对不重复给。
-「用卷轴学会某卷」仍用 `meridian_technique:volume_learned`（可选字段 `volume`），命令学会不触发。
+「学会某卷」用 `meridian_technique:volume_learned`（可选字段 `volume`）。读卷轴和附属授卷（如出身天赋）
+都调 `TechniqueLearned.announce(player, volumeId)`：触发这个进度，推研习横幅，玩家第一次学会任何一卷时在聊天栏讲一次
+槽位用法（玩家身上记标签 `meridian.hint.technique.slots`）。管理命令学会不走这里。
 这个触发器在卷轴减掉之后发；读掉手上最后一卷时，进度奖励会落进读空的那只手，卷轴把手上此刻的东西报给原版，
 不会被当成空手清掉。
 

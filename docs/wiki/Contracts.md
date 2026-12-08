@@ -180,6 +180,9 @@ Fabric 在两端模组初始化时读取 `fabric.mod.json` 的 `custom["meridian
 物品语言键为 `item.<namespace>.<卷路径>_scroll`。tooltip 每式一行，写式短名、最低境界和真元费用，
 例如「金臂：游炁，金行真元 0.3」；没有费用写「不耗真元」，EACH 费用标「/脉」，未声明境界时只写费用。
 语言里有 `technique.<namespace>.<path>.note` 时用「，」接在该行后面，没有这条就不显示；末行列前置卷。
+每式下面，凡是必须已开通、至少一条的经脉槽各写一行「需先开通 N 条某类经脉」
+（`tooltip.meridian_technique.scroll.requires_opened`）；类别名取槽上唯一一个标签的语言键
+`meridian_tag.<namespace>.<path>`（人体的在 Human 仓），多个标签或缺键时写 `tooltip.meridian_technique.scroll.any_meridian`。
 整本书共通的话写在 `book.<namespace>.<path>.note`，只属于一卷的话（比如这一卷从哪儿得来）写在
 `volume.<namespace>.<path>.note`，各占一行，缺键不显示。
 式短名使用 `technique.<namespace>.<path>`，路径中的 `/` 转成 `.`；缺键时使用
@@ -189,7 +192,7 @@ Fabric 在两端模组初始化时读取 `fabric.mod.json` 的 `custom["meridian
 
 右键学习只在服务端调用 `TechniqueService.learn(entityUuid, volumeId)`，与管理命令共用按卷入口。
 成功写入整卷后提示「学会《书名·卷名》：式名列表」，生存模式消耗 1 个，创造模式不消耗。
-缺前置卷、整卷已学会、无可用身体或其他学习失败均用中文动作栏提示且不消耗；客户端只预测使用动画。
+缺前置卷（报卷名，不露 ID）、整卷已学会、无可用身体或其他学习失败均用中文动作栏提示且不消耗；客户端只预测使用动画。
 已学状态仍按精确式版本存入 Framework，卷轴不建立第二份知识记录。
 
 卷轴图标为 `assets/<namespace>/textures/item/<卷路径>_scroll.png`；有图而无模型时自动提供

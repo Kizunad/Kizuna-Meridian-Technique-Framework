@@ -8,6 +8,8 @@
   "screen.meridian_technique.close_hint": "ESC / %s / %s / 点击纸外：合上；滚轮翻阅",
   "tooltip.meridian_technique.scroll.learn": "右键学习，学会后卷轴消耗",
   "tooltip.meridian_technique.scroll.innate": "天生之式须待自身通窍。窍未开，读罢仍可收卷。",
+  "tooltip.meridian_technique.scroll.requires_opened": "需先开通 %2$s 条%1$s",
+  "tooltip.meridian_technique.scroll.any_meridian": "经脉",
   "help.meridian_technique.slots": "功法要放进槽位才能用：按 %s 打开工作台，在「修炼 → 功法配置」里把功法拖进槽位；再按 %s 进入战斗架势，按槽位键（默认是快捷栏的数字键）施放。",
   "screen.meridian_technique.studied.title": "研习有成",
   "screen.meridian_technique.studied.generic.1": "气机走遍周身，方才那几处滞涩，竟不知不觉化开了。",

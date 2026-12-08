@@ -1,7 +1,10 @@
 package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.TechniqueLearned;
+import dev.kizuna.meridian.technique.fabric.TechniqueScrollItem;
 import dev.kizuna.meridian.technique.fabric.TechniqueScrollItems;
+import dev.kizuna.meridian.technique.fabric.TechniqueScrollNetworking;
 import dev.kizuna.meridian.technique.fabric.testing.RecordingConnection;
 import dev.kizuna.meridian.technique.fabric.testing.TestPlayers;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -176,6 +179,91 @@ public final class TechniqueScrollGameTest {
             TechniqueGameTestHost.unbind(player.getUUID());
         }
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void originGrantedVolumeExplainsSlotsOnceAndAnnounces(GameTestHelper context) {
+        // 走查 D8：出身授卷不经卷轴，也要走同一个收尾：讲一次槽位、推研习横幅；之后读卷轴学别的卷不再讲。
+        ServerPlayer player = TestPlayers.detached(context.getLevel(), "granted_help");
+        var connection = new RecordingConnection(List.of(TechniqueScrollNetworking.LEARNED.id()));
+        TestPlayers.logIn(player, connection);
+        player.setGameMode(GameType.SURVIVAL);
+        TechniqueGameTestHost.bind(player.getUUID(),
+                new MemoryHost(withProgress(body(Shape.TENDRIL), TechniqueState.empty())));
+        try {
+            TechniqueFabric.service().learn(player.getUUID(), BASIC);
+            TechniqueLearned.announce(player, BASIC);
+            context.assertTrue(slotHelps(connection).size() == 1, "出身授卷没有讲槽位");
+            context.assertTrue(player.entityTags().contains(TechniqueLearned.SLOT_HELP_TAG), "讲过以后没记在玩家身上");
+            long banners = connection.packets().stream()
+                    .filter(packet -> packet instanceof net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket custom
+                            && custom.payload() instanceof TechniqueScrollNetworking.Learned learned
+                            && learned.volume().toString().equals(BASIC))
+                    .count();
+            context.assertTrue(banners == 1, "出身授卷没有推研习横幅：" + banners);
+            context.assertTrue(consumed(use(player, scroll(ADVANCED))), "没学会第二卷");
+            context.assertTrue(slotHelps(connection).size() == 1, "读卷学第二卷又讲了一遍槽位");
+        } finally {
+            connection.disconnectFromClient();
+            TechniqueGameTestHost.unbind(player.getUUID());
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void missingPrerequisiteNamesTheVolumeNotItsId(GameTestHelper context) {
+        // 走查 D6：缺前置卷时动作栏报卷名，不露资源 ID。
+        ServerPlayer player = TestPlayers.detached(context.getLevel(), "prereq_name");
+        var connection = new RecordingConnection(List.of());
+        TestPlayers.logIn(player, connection);
+        player.setGameMode(GameType.SURVIVAL);
+        TechniqueGameTestHost.bind(player.getUUID(),
+                new MemoryHost(withProgress(body(Shape.TENDRIL), TechniqueState.empty())));
+        try {
+            context.assertTrue(use(player, scroll(ADVANCED)) == InteractionResult.FAIL, "缺前置卷仍学会了");
+            String shown = connection.packets().stream()
+                    .filter(ClientboundSystemChatPacket.class::isInstance)
+                    .map(ClientboundSystemChatPacket.class::cast)
+                    .filter(ClientboundSystemChatPacket::overlay)
+                    .map(packet -> packet.content().getString())
+                    .reduce((first, second) -> second).orElse("");
+            context.assertTrue(shown.contains("基础卷") && !shown.contains("sample_scrolls:"),
+                    "缺前置卷的提示没有报卷名：" + shown);
+        } finally {
+            connection.disconnectFromClient();
+            TechniqueGameTestHost.unbind(player.getUUID());
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void tooltipListsRequiredOpenedMeridians(GameTestHelper context) {
+        // 走查 D7：每个必须已开通、至少一条的经脉槽写一行；可选槽、不要求开通的槽不写；类别名查不到时叫「经脉」。
+        var definition = dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition.newBuilder()
+                .addSlots(slot(List.of("sample:no_such_tag"), 2, true))
+                .addSlots(slot(List.of("sample:a", "sample:b"), 1, true))
+                .addSlots(slot(List.of("sample:a"), 0, true))
+                .addSlots(slot(List.of("sample:a"), 3, false))
+                .build();
+        var technique = new TechniqueScrollCatalog.NamedTechnique(
+                dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueReference.newBuilder()
+                        .setId("sample_scrolls:meridian").setVersion(1).build(), definition);
+        var lines = TechniqueScrollItem.meridianRequirements(technique);
+        context.assertTrue(lines.size() == 2, "开脉要求行数不对：" + lines);
+        var first = (TranslatableContents) lines.getFirst().getContents();
+        context.assertTrue(first.getKey().equals("tooltip.meridian_technique.scroll.requires_opened")
+                        && first.getArgs()[1].equals(2)
+                        && translationKey((Component) first.getArgs()[0]).equals("tooltip.meridian_technique.scroll.any_meridian"),
+                "开脉要求的写法不对：" + lines.getFirst());
+        context.succeed();
+    }
+
+    private static dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueSlot slot(List<String> tags,
+            int minimum, boolean opened) {
+        return dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueSlot.newBuilder()
+                .setId("meridian_" + tags.size() + "_" + minimum + "_" + opened)
+                .setModule(dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ModuleKind.MERIDIAN)
+                .addAllTags(tags).setMinimumCount(minimum).setRequireOpened(opened).build();
     }
 
     private static List<Component> slotHelps(RecordingConnection connection) {

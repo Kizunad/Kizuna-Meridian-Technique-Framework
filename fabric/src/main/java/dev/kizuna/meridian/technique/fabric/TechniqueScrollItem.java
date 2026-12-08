@@ -1,12 +1,11 @@
 package dev.kizuna.meridian.technique.fabric;
 
-import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.KnownTechnique;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ModuleKind;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueReference;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueVolume;
 import dev.kizuna.meridian.technique.server.TechniqueScrollCatalog;
 import dev.kizuna.meridian.technique.server.TechniqueScrollText;
 import dev.kizuna.meridian.technique.server.TechniqueService;
-import dev.kizuna.meridian.technique.server.TechniqueState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,6 +58,7 @@ public final class TechniqueScrollItem extends Item {
         var techniques = scroll.techniques();
         for (var technique : techniques) {
             tooltip.accept(techniqueLine(technique));
+            meridianRequirements(technique).forEach(tooltip);
         }
         // 整本书共通的规矩（拿什么兵器、磨什么）写在书名键加 .note 里，缺键时不显示。
         String bookNoteKey = TechniqueScrollText.key("book", scroll.volume().getBookId()) + ".note";
@@ -108,25 +108,10 @@ public final class TechniqueScrollItem extends Item {
         }
         Component message = Component.literal("学会《" + scroll.displayName() + "》：").append(techniqueNames());
         serverPlayer.sendOverlayMessage(message);
-        if (knowsOnlyThisVolume(serverPlayer)) {
-            serverPlayer.sendSystemMessage(slotHelp());
-        }
-        TechniqueScrollNetworking.learned(serverPlayer, scroll.volume().getId());
-        VolumeLearnedTrigger.TRIGGER.trigger(serverPlayer, scroll.volume().getId());
+        TechniqueLearned.announce(serverPlayer, scroll.volume().getId());
         // 学会的进度奖励可能已把东西放进读空的这一格；原版把读空的卷轴当成手上的结果并清手，会连它一起清掉，
         // 所以报手上此刻的东西。
         return InteractionResult.CONSUME.heldItemTransformedTo(player.getItemInHand(hand));
-    }
-
-    private boolean knowsOnlyThisVolume(ServerPlayer player) {
-        // 第一卷提示只看真实学习记录，天生会的式不算以前学过卷轴。
-        Set<TechniqueReference> known = TechniqueFabric.service().observe(player.getUUID())
-                .map(observation -> TechniqueState.read(observation.body())
-                        .getKnownList().stream()
-                        .map(KnownTechnique::getTechnique)
-                        .collect(Collectors.toSet()))
-                .orElse(Set.of());
-        return known.equals(Set.copyOf(scroll.volume().getTechniquesList()));
     }
 
     private Component learn(ServerPlayer player) {
@@ -147,7 +132,10 @@ public final class TechniqueScrollItem extends Item {
             }
             service.learn(entityId, volumeId);
             return null;
-        } catch (TechniqueService.PrerequisiteVolumeException | TechniqueService.BodyTemplateMismatchException
+        } catch (TechniqueService.PrerequisiteVolumeException exception) {
+            // 报卷名，不露资源 ID（走查 D6）。
+            return Component.literal("请先学会前置卷：《").append(volumeName(exception.volumeId())).append("》");
+        } catch (TechniqueService.BodyTemplateMismatchException
                 | TechniqueService.InnateLockedException | TechniqueService.LearningDeniedException exception) {
             return Component.literal(exception.getMessage());
         } catch (TechniqueService.NoHostException exception) {
@@ -156,6 +144,40 @@ public final class TechniqueScrollItem extends Item {
             LOG.warn("学习卷轴 {} 失败", volumeId, exception);
             return Component.literal("暂时无法学会这卷功法，请稍后再试");
         }
+    }
+
+    /** 前置卷的卷名：本卷目录里记着前置卷的展示名，语言包有卷名键时优先用它。 */
+    private Component volumeName(String volumeId) {
+        var ids = scroll.volume().getPrerequisiteVolumeIdsList();
+        int index = ids.indexOf(volumeId);
+        String fallback = index >= 0 ? scroll.prerequisites().get(index) : "未命名功法";
+        return Component.translatableWithFallback(TechniqueScrollText.key("volume", volumeId), fallback);
+    }
+
+    /**
+     * 这一式要先开通的经脉（走查 D7）：每个必须已开通、至少要一条的经脉槽写一行「需先开通 N 条某类经脉」。
+     * 类别名取槽上唯一一个标签的语言键 {@code meridian_tag.<命名空间>.<路径>}；多个标签或查不到时叫「经脉」。
+     */
+    public static List<Component> meridianRequirements(TechniqueScrollCatalog.NamedTechnique technique) {
+        return technique.definition().getSlotsList().stream()
+                .filter(slot -> slot.getModule() == ModuleKind.MERIDIAN && slot.getRequireOpened()
+                        && slot.getMinimumCount() > 0)
+                .map(slot -> (Component) Component.translatable("tooltip.meridian_technique.scroll.requires_opened",
+                        meridianName(slot.getTagsList()), slot.getMinimumCount()))
+                .toList();
+    }
+
+    private static Component meridianName(List<String> tags) {
+        if (tags.size() == 1) {
+            var tag = net.minecraft.resources.Identifier.tryParse(tags.getFirst());
+            if (tag != null) {
+                String key = "meridian_tag." + tag.getNamespace() + "." + tag.getPath();
+                if (Language.getInstance().has(key)) {
+                    return Component.translatable(key);
+                }
+            }
+        }
+        return Component.translatable("tooltip.meridian_technique.scroll.any_meridian");
     }
 
     private static Component techniqueLine(TechniqueScrollCatalog.NamedTechnique technique) {

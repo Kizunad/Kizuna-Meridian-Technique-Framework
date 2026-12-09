@@ -24,5 +24,8 @@
     "fabricloader": ">=0.20.1",
     "fabric-api": "*",
     "meridian_framework": "*"
+  },
+  "custom": {
+    "meridian_technique:statuses": "data/meridian_technique/statuses.txtpb"
   }
 }

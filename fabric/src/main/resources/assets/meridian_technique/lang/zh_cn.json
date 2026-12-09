@@ -19,5 +19,21 @@
   "screen.meridian_technique.studied.generic.5": "闭目再演，身子竟比心思动得还快，早已无需刻意去记。",
   "screen.meridian_technique.studied.generic.6": "这卷残篇不知历经几手，今日总算在我掌心续上了断处。",
   "screen.meridian_technique.studied.generic.7": "吐纳渐渐沉入丹田，胸中燥热褪去，只余满怀清朗。",
-  "screen.meridian_technique.studied.generic.8": "墨迹虽冷，字里意气却烫，仿佛有位前辈正站在眼前指点。"
+  "screen.meridian_technique.studied.generic.8": "墨迹虽冷，字里意气却烫，仿佛有位前辈正站在眼前指点。",
+  "effect.meridian_technique.acupoint_seal": "点穴",
+  "effect.meridian_technique.acupoint_seal.description": "穴道被点住，手脚不听使唤：走不了、跳不起，也起不了招。",
+  "effect.meridian_technique.slow": "迟滞",
+  "effect.meridian_technique.slow.description": "筋骨发沉，迈一步像拖着泥。叠得越多越慢。",
+  "effect.meridian_technique.freeze": "冰封",
+  "effect.meridian_technique.freeze.description": "寒气锁住周身，结了一层霜，动弹不得，化开前只能发抖。",
+  "effect.meridian_technique.poison": "中毒",
+  "effect.meridian_technique.poison.description": "毒入血中，每过一阵就掉一点血。对症的解药能解。",
+  "effect.meridian_technique.internal_injury": "内伤",
+  "effect.meridian_technique.internal_injury.description": "劲力透进体内，伤在里头不见血，出手绵软。不会自己消，静养或医治才见好。",
+  "effect.meridian_technique.slow_poison": "慢毒",
+  "effect.meridian_technique.slow_poison.description": "毒性迟缓，隔许久才发作一回，拖着人却不致命。静养能慢慢退，解药能解。",
+  "death.attack.meridian_technique.poison": "%1$s 毒发身亡",
+  "death.attack.meridian_technique.poison.player": "%1$s 在与 %2$s 相斗时毒发身亡",
+  "death.attack.meridian_technique.slow_poison": "%1$s 积毒难返，终于倒下",
+  "death.attack.meridian_technique.slow_poison.player": "%1$s 中了 %2$s 的慢毒，积毒难返"
 }

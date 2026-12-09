@@ -64,6 +64,9 @@ final class TechniqueDefinitions {
         validateCosts(addons, templates, slots, definition, addonCostPayers);
         validateProjectileDefinition(definition);
         validateEffects(addons, templates, slots, definition);
+        if (definition.hasBodyScaling()) {
+            TechniqueConditions.validateScaling(definition.getBodyScaling(), slots);
+        }
         TechniqueProjectiles.validateConvergence(definition);
         TechniqueCombatEffects.validateSequence(definition);
         TechniqueCombatEffects.validateLegSequence(definition);

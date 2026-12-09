@@ -313,6 +313,105 @@ message StatusBenefit {
   TissueBenefitProfile tissue = 5; // 与 leap 恰有一种；状态撤销时仅清理本状态拥有的修正。
   PlainBenefitProfile plain = 6; // 原版效果属性由宿主生命周期管理。
   WeaponHeatProfile weapon_heat = 7; // 绑定起手所选的手和剑，淬冷后暂时失去指定物品标签
+  // 通用状态：点穴、减速、冰冻、中毒、内伤，以及内功心法的属性增益。可由目录写，也可由数据文件注册；
+  // reference = true 的 StatusBenefit 是「引用」：只写 id（duration_millis 可覆盖时长），指向已注册的同名状态。
+  ConditionProfile condition = 8;
+  bool reference = 9;
+}
+// 通用状态的能力。数值都是强度 1 时的取值；强度来自命中挂状态的 strength 和施放者的身体加成，存进原版效果等级。
+message ConditionProfile {
+  bool harmful = 1; // true：有害（红框、可被解）；false：增益
+  optional double movement_speed_multiplier = 2; // [0, 1]，强度 1 时的移速倍率；强度越高减得越多，最低到 0
+  bool immobilize = 3; // 定身：不能走、不能跳、不能起功法、不能原版近战（点穴、冰冻）
+  bool frost = 4; // 冰冻画面：结霜遮罩和发抖；不另造成原版冻伤
+  DamageOverTime damage_over_time = 5; // 中毒、内伤：每隔一段造成一笔伤害
+  repeated StatusAttribute attributes = 6; // 属性修正，最多 8 条，同一属性只能一条
+  int32 max_stacks = 7; // [1, 8]；1 = 不叠，再中取强度大者、时长取长者；>1 = 强度累加到单次的这么多倍、时长刷新
+  repeated string cure_item_tags = 8; // 解法：持这些物品标签之一的物品能解（医疗附属调 TechniqueAfflictions.cure）
+  int64 interval_millis = 9; // 结算间隔 [250, 60000]；带持续伤害或冰冻画面时必填，其余必须为 0
+  Lingering lingering = 10; // 内伤、慢毒：不按时消失，分路分档，静养或医治才减
+  HitPresentation presentation = 11; // 必填：命中挂上（含叠层、加档）当刻在目标处的粒子和声音；各状态各挑各的，不借别的状态的
+}// 状态的命中表现：命中挂上当刻在目标处播一次，附近玩家都看得见、听得见。
+message HitPresentation {
+  string particle_id = 1; // 原版简单粒子 ID，必填
+  int32 particle_count = 2; // [1, 32]
+  SoundCue sound = 3; // 必填，锚点写 TARGET
+}
+
+// 缠身的伤势（用户 12-03：内伤是抽象状态，记伤在哪一路、几档；行医把脉读它，汤药、针灸调减轻）。
+// 声明了它的状态：StatusBenefit.duration_millis 必须为 0（不按时消失），max_stacks 必须为 1（档数自己累加），
+// 不能定身、结霜。每一路各记一档数，原版效果强度 = 各路档数之和。已有的器官受损、经脉漏断不受它影响。
+message Lingering {
+  int32 max_tier = 1; // [1, 5]，每一路最多几档
+  int64 rest_millis_per_tier = 2; // [60000, 7200000]；静养（不挨打、不出手）每过这么久减一档；一个游戏日 = 1200000
+  double hp_per_tier = 3; // (0, 1000]；这一下打进的原版 HP × 挂状态强度，每满这么多算一档，至少一档
+  repeated PartRoute part_routes = 4; // 打中哪个部位算哪一路，最多 16 条，部位不重复；不写 = 不分路（慢毒）
+  InjuryRoute default_route = 5; // 分路时，没对上的部位、读不到部位的算这一路；不能是 UNSPECIFIED
+  InjuryRoute qi_route = 6; // 分路时，耗真元的式算这一路；UNSPECIFIED = 照部位
+}
+message PartRoute {
+  string part_id = 1; // 身体模板的部位 ID，如 chest
+  InjuryRoute route = 2;
+}
+// 内伤伤在哪一路。不分路的伤势（慢毒）记 UNSPECIFIED。
+enum InjuryRoute {
+  INJURY_ROUTE_UNSPECIFIED = 0;
+  INJURY_ROUTE_CHEST_LUNG = 1; // 胸肺
+  INJURY_ROUTE_ABDOMEN = 2; // 腹中
+  INJURY_ROUTE_MERIDIAN = 3; // 经脉
+}
+// 持续伤害；伤害类型由内容声明，伤害附属按它的标签（kind、aim）落到身体上。
+message DamageOverTime {
+  string damage_type_id = 1;
+  double damage_hp = 2; // (0, 1000]，强度 1 时每次结算的原版 HP
+  bool spares_last_hp = 3; // true：这一笔会打死就不打（慢毒：拖着人，不直接毒死）
+}
+// 属性修正：amount 是强度 1 时的数值，按强度线性放大。
+message StatusAttribute {
+  string attribute_id = 1; // 原版属性注册 ID，如 minecraft:attack_damage
+  double amount = 2; // [-100, 100]，不能为 0
+  StatusAttributeOperation operation = 3;
+}
+enum StatusAttributeOperation {
+  STATUS_ATTRIBUTE_OPERATION_UNSPECIFIED = 0;
+  ADD_VALUE = 1;
+  ADD_MULTIPLIED_BASE = 2;
+  ADD_MULTIPLIED_TOTAL = 3;
+}
+// 数据文件注册的状态（fabric.mod.json 自定义键 meridian_technique:statuses 列出文件）；模组初始化时登记成原版效果。
+message StatusRegistry {
+  repeated StatusBenefit statuses = 1; // 每项只能是 condition
+}
+// 命中挂状态：这一下真正打进伤害以后（盾、守式整下接住都不算）给目标挂一个已注册的通用状态。
+message TargetStatus {
+  string status_id = 1; // 已注册且带 condition 的状态
+  int64 duration_millis = 2; // [0, 300000]；0 用状态自己的时长
+  Quantity strength = 3; // RATIO，(0, 4]；缺省 1
+  Quantity chance = 4; // RATIO，(0, 1]；缺省必中
+  bool spares_mortals = 5; // true：对凡人（没有已开经脉的身体，或没绑身体的生物）不挂
+  InjuryRoute route = 6; // 只对分路的缠身伤势：指定伤在哪一路（点穴类写 INJURY_ROUTE_MERIDIAN），不照部位推
+}
+// 出招代价：这一式到位那一刻（打没打中都算）给施放者自己挂缠身伤势，一次施放只付一次。
+// 每条只能引用分路的缠身伤势，必须写 route，不写 strength、chance、duration_millis、spares_mortals：
+// 固定每式一档，不随身体加成缩放。挂上后在施放者处播这个状态的命中表现，并给玩家发动作栏提示：
+// 升到第 n 档发 <message_key>.<n>；那一路已满档发 <message_key>.capped（同一人 30 秒最多一次）。
+message CasterCost {
+  repeated TargetStatus statuses = 1; // [1, 4] 条，同一状态只能一条
+  string message_key = 2; // 语言键前缀，必填，只用小写字母、数字、下划线、点
+}
+// 身体加成：读这一式几个组织槽绑定的肌肉，当下可用能力之和 ÷ 模板基础能力之和，夹在上下限之间。
+// 起手时从权威身体算一次，冻结进本次施放，所有效果意图都带上（EffectIntent.body_scale）。
+message BodyScaling {
+  repeated string slot_ids = 1; // 本式的组织槽，1–8 个，不重复
+  BodyAbility ability = 2;
+  Quantity minimum = 3; // RATIO，(0, 1]
+  Quantity maximum = 4; // RATIO，[1, 4]
+}
+enum BodyAbility {
+  BODY_ABILITY_UNSPECIFIED = 0;
+  STRENGTH = 1; // 力量 N
+  BURST = 2; // 爆发功率 W
+  ENDURANCE = 3; // 耐力 J
 }
 message WeaponHeatProfile {
   string soft_item_tag = 1;
@@ -560,6 +659,8 @@ message LimbStrike {
   Penetration penetration = 19;
   repeated StrikeAttachment attachments = 20; // 最多 4 条，同一种只能有一条
   optional bool disarm = 21; // true：打中以后卸掉对方主手拿的东西
+  repeated TargetStatus target_statuses = 22; // 命中挂状态，最多 4 条，同一状态只能一条；不改变走哪条伤害路
+  CasterCost caster_cost = 23; // 出招代价：到位刻给施放者自己挂缠身伤势
 }
 // 透劲：这一下透进器官的份额，和只对这一下生效的局部护甲倍数；两项都要写。
 message Penetration {
@@ -611,6 +712,8 @@ message WeaponStrike {
   bool pin_target = 28;
   // METER。只查同一施放里钉住的那一人；他离钉住时的位置水平超过该值，或已不在本击扇区内，就挥空。
   optional Quantity pinned_drift = 29;
+  repeated TargetStatus target_statuses = 30; // 命中挂状态，最多 4 条，同一状态只能一条
+  CasterCost caster_cost = 31; // 出招代价：挥出那一刻给施放者自己挂缠身伤势
 }
 message WeaponBind {
   StatusBenefit caster = 1;
@@ -974,6 +1077,7 @@ message TechniqueDefinition {
   MaintainedBreathing maintained_breathing = 25; // 起手完成后释放前台，按身体时间维持吐纳效果
   HeldItemRules held_item_rules = 26; // 单式完整覆盖书级规则
   bool learn_requires_open_meridians = 27; // 学习提交须达到本式境界并满足声明的已开经脉槽
+  BodyScaling body_scaling = 28; // 身体加成；缺省不缩放
 }
 
 enum TechniqueFailure {
@@ -1079,6 +1183,7 @@ message EffectIntent {
   optional bool lock_target = 7;
   TechniqueReference technique = 8; // 调度器填本次施放的精确式，宿主报打中用；旧存档里的清理意图可缺省
   FeelHint feel = 9; // 与本次世界效果关联的式型手感提示。
+  optional double body_scale = 28; // 本次施放的身体加成系数，缺省为 1；挂状态的强度和时长乘它
   oneof operation {
     Impulse impulse = 10;
     PresentationIntent presentation = 11;
@@ -1197,6 +1302,7 @@ message ActiveCast {
   BlockedAttack consumed_blocked_attack = 33; // 承接起手暂存的事实；取消时恢复
   // 开放练级的式起手时锁定的等级倍率与本次已裁定的有效使用；缺省（旧档、不开放练级的式）按一级、未用。
   CastPractice practice = 34;
+  optional double body_scale = 35; // 起手冻结的身体加成系数；缺省为 1
 }
 // 一次施放的练招记录：倍率在起手锁定，经验在收势时入账；一个施放号至多入账一次，多段、多目标合计一次。
 message CastPractice {

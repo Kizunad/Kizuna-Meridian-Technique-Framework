@@ -1,0 +1,133 @@
+# 通用效果库：功法框架自带的六个通用状态。量产流水线的式卡只引用这里（和其它模组状态文件）登记过的 ID。
+# 数值都是强度 1 时的取值；命中挂状态的 strength 和施放者身体加成再乘上去。字段含义见 technique.proto 的 ConditionProfile。
+
+# 点穴：定身，不能走、跳、起功法、原版近战。不叠，再点取长。
+statuses {
+  id: "meridian_technique:acupoint_seal"
+  duration_millis: 3000
+  color_rgb: 0xC9A227
+  condition {
+    # 命中表现：点中穴位那一下脆响，指尖处迸一点电光。
+    presentation {
+      particle_id: "minecraft:electric_spark"
+      particle_count: 6
+      sound { sound_id: "minecraft:block.amethyst_cluster.hit" pitch { value: 1.4 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    immobilize: true
+    max_stacks: 1
+    cure_item_tags: "meridian_medical:unsealers"
+  }
+}
+
+# 减速：强度 1 时走六成；最多叠三层（叠满强度 3，减到 0 为止）。
+statuses {
+  id: "meridian_technique:slow"
+  duration_millis: 5000
+  color_rgb: 0x6E7B8B
+  condition {
+    # 命中表现：黏住似的一沉，身上挂下几滴。
+    presentation {
+      particle_id: "minecraft:dripping_honey"
+      particle_count: 4
+      sound { sound_id: "minecraft:block.honey_block.slide" pitch { value: 0.8 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    movement_speed_multiplier: 0.6
+    max_stacks: 3
+  }
+}
+
+# 冰冻：定身加结霜画面，每半秒补一次冻结刻。不叠。
+statuses {
+  id: "meridian_technique:freeze"
+  duration_millis: 2500
+  color_rgb: 0x8FD3E8
+  condition {
+    # 命中表现：寒气炸开，雪片四散。
+    presentation {
+      particle_id: "minecraft:snowflake"
+      particle_count: 12
+      sound { sound_id: "minecraft:entity.player.hurt_freeze" pitch { value: 1 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    immobilize: true
+    frost: true
+    interval_millis: 500
+    max_stacks: 1
+  }
+}
+
+# 中毒：每秒 0.5 原版 HP 的毒伤，最多叠五层；解药解。
+statuses {
+  id: "meridian_technique:poison"
+  duration_millis: 10000
+  color_rgb: 0x4E9A06
+  condition {
+    # 命中表现：刺进去的一下，冒出一小团毒气。
+    presentation {
+      particle_id: "minecraft:sneeze"
+      particle_count: 6
+      sound { sound_id: "minecraft:entity.puffer_fish.sting" pitch { value: 1.2 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    damage_over_time { damage_type_id: "meridian_technique:poison" damage_hp: 0.5 }
+    interval_millis: 1000
+    max_stacks: 5
+    cure_item_tags: "meridian_medical:antidotes"
+  }
+}
+
+# 内伤：缠身伤势，不按时消失，只能静养（每个游戏日不挨打、不出手减一档）或医治。打中胸算胸肺、打中腹算腹中，
+# 耗真元的式和其余部位算经脉；这一下打进的原版 HP 每满 4 算一档，每路最多三档。每档出手的伤害少一成。
+statuses {
+  id: "meridian_technique:internal_injury"
+  duration_millis: 0
+  color_rgb: 0x7A1F2B
+  condition {
+    # 命中表现：劲透进去，闷闷一声，像心口挨了一下。
+    presentation {
+      particle_id: "minecraft:damage_indicator"
+      particle_count: 3
+      sound { sound_id: "minecraft:entity.warden.heartbeat" pitch { value: 0.9 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    attributes { attribute_id: "minecraft:attack_damage" amount: -0.1 operation: ADD_MULTIPLIED_TOTAL }
+    max_stacks: 1
+    cure_item_tags: "meridian_medical:internal_remedies"
+    lingering {
+      max_tier: 3
+      rest_millis_per_tier: 1200000
+      hp_per_tier: 4
+      part_routes { part_id: "chest" route: INJURY_ROUTE_CHEST_LUNG }
+      part_routes { part_id: "abdomen" route: INJURY_ROUTE_ABDOMEN }
+      default_route: INJURY_ROUTE_MERIDIAN
+      qi_route: INJURY_ROUTE_MERIDIAN
+    }
+  }
+}
+
+# 慢毒：缠身伤势，不分路；每十秒每档 0.25 原版 HP 的毒伤，留最后一口气不毒死。静养每个游戏日减一档，解药解。
+statuses {
+  id: "meridian_technique:slow_poison"
+  duration_millis: 0
+  color_rgb: 0x2F5D1E
+  condition {
+    # 命中表现：几乎觉不出，只落下几点粉，毒是慢慢爬进去的。
+    presentation {
+      particle_id: "minecraft:falling_spore_blossom"
+      particle_count: 4
+      sound { sound_id: "minecraft:block.sculk_vein.place" pitch { value: 1.3 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    damage_over_time { damage_type_id: "meridian_technique:slow_poison" damage_hp: 0.25 spares_last_hp: true }
+    interval_millis: 10000
+    max_stacks: 1
+    cure_item_tags: "meridian_medical:antidotes"
+    lingering {
+      max_tier: 3
+      rest_millis_per_tier: 1200000
+      hp_per_tier: 4
+    }
+  }
+}

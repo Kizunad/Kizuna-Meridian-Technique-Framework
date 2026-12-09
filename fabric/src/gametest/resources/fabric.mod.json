@@ -8,7 +8,8 @@
     "meridian_technique:catalogs": [
       "data/sample_manifest/catalog.txtpb",
       "data/sample_scrolls/catalog.txtpb"
-    ]
+    ],
+    "meridian_technique:statuses": "data/meridian_technique_test/statuses.txtpb"
   },
   "entrypoints": {
     "fabric-gametest": [
@@ -25,7 +26,9 @@
       "dev.kizuna.meridian.technique.fabric.world.TechniqueMovementEdgesGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueWorldBlockingGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueHitFeelGameTest",
-      "dev.kizuna.meridian.technique.fabric.TechniqueCodexGameTest"
+      "dev.kizuna.meridian.technique.fabric.TechniqueCodexGameTest",
+      "dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictionGameTest",
+      "dev.kizuna.meridian.technique.fabric.world.TechniqueLingeringGameTest"
     ],
     "meridian_technique_addon_cost": [
       "dev.kizuna.meridian.technique.server.TechniquePaymentOrganGameTest"

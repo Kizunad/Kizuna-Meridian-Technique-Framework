@@ -111,6 +111,7 @@ public final class TechniqueWorldEffects {
         if (!strike.getCutBoundArm()) {
             actor.swing(hand);
         }
+        TechniqueAfflictions.backlash(actor, effect.getCastId(), strike.getCasterCost());
         var rules = intent.getHeldItemRules();
         if (!TechniqueWorldItems.matches(rules.getRequiredItemTagsList(), stack, actor)) {
             return;
@@ -413,6 +414,8 @@ public final class TechniqueWorldEffects {
                     && data.category().getShieldInteraction() == ShieldInteraction.BREAK_BEFORE_HIT) {
                 disableShield(target, data.strike().getShieldBreakMillis());
             }
+            // 先破盾的一击，盾已放下就不算挡住；26.2 的 hurtServer 被盾整下接住也返回 true，挂状态要另看这一项。
+            boolean shielded = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
             float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source()) * data.multiplier());
             boolean damaged = target.hurtServer((ServerLevel) target.level(), data.source(), dose);
             if (blocked && data.strike().getBreakShield()
@@ -422,6 +425,10 @@ public final class TechniqueWorldEffects {
             if (damaged && data.strike().getKnockback().getValue() > 0) {
                 Vec3 delta = actor.position().subtract(target.position());
                 target.knockback(data.strike().getKnockback().getValue(), delta.x, delta.z, data.source(), dose);
+            }
+            if (damaged && !shielded) {
+                TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
+                        data.strike().getTargetStatusesList(), effect, dose));
             }
             if (damaged) {
                 TechniqueSounds.playAll(actor, target, hitSounds);

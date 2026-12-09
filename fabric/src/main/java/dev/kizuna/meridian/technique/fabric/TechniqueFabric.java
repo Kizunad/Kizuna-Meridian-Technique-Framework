@@ -19,6 +19,8 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSplashDrops;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStaggers;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTissueEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
@@ -37,6 +39,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -51,6 +54,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -146,9 +150,13 @@ public final class TechniqueFabric implements ModInitializer {
         catalogs = TechniqueCatalogDiscovery.prepare(resources::registry);
         TechniqueCodex.register();
         TechniqueScrollItems.register(new TechniqueScrollCatalog(catalogs.earlySources()));
+        TechniqueStatusDiscovery.register();
         TechniqueStatusBenefits.register(catalogs.earlySources());
+        TechniqueStatusBenefits.verifyReferences(catalogs.earlySources());
         UseItemCallback.EVENT.register((player, level, hand) ->
                 TechniqueWeaponBinds.blocksWeaponUse(player, hand) ? InteractionResult.FAIL : InteractionResult.PASS);
+        AttackEntityCallback.EVENT.register((player, level, hand, target, hit) -> immobilizedAttack(player));
+        registerLingering();
         TechniqueInfusionStatuses.register(catalogs.earlySources());
         for (var source : catalogs.earlySources()) {
             for (var definition : source.catalog().getDefinitionsList()) {
@@ -213,6 +221,7 @@ public final class TechniqueFabric implements ModInitializer {
         TechniqueInputBuffer.start();
         TechniqueAimAssist.start();
         created.addSoundListener(TechniqueSounds.listener(server));
+        created.addCastCheck((entityUuid, request) -> TechniqueAfflictions.castRejection(server, entityUuid));
         created.setEffectHandler(event -> {
             var intent = event.intent();
             if (intent.hasStatusBenefit() && intent.getStatusBenefit().hasWeaponHeat()) {
@@ -224,6 +233,25 @@ public final class TechniqueFabric implements ModInitializer {
         service = created;
         SERVICE_STARTED.invoker().onServiceStarted(created);
         TechniqueVolumeSources.collect(server);
+    }
+
+    private static void registerLingering() {
+        // 缠身伤势：挨生物打、出手打人都重新静养；档数在效果结算里变了的，刻末重挂效果。
+        TechniqueLingering.init();
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((target, source, base, taken, blocked) -> {
+            if (!blocked && taken > 0) {
+                TechniqueLingering.disturbed(target, source);
+            }
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> TechniqueLingering.flush());
+    }
+
+    private static InteractionResult immobilizedAttack(Player player) {
+        // 被定身的玩家原版近战也出不了手。
+        if (TechniqueAfflictions.immobilized(player)) {
+            return InteractionResult.FAIL;
+        }
+        return InteractionResult.PASS;
     }
 
     private static void reportFailure(MinecraftServer server, TechniqueCastEnded event) {

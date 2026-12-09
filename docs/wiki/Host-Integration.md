@@ -737,3 +737,11 @@ Framework 的 `handleActivity`；内容包只维护 `status_benefit.tissue`、�
   不算。兵器执行器用 `TechniqueWorldTargets.dodgeRule` 取这套规则。肢击执行器的 `wouldHit` 也须按它自己的选人规则判。
 
 事实都经 `recordPractice` 排队，下一次服务 `tick()` 才写身体；宿主可以在受伤结算或打击执行中直接调用。
+
+## 命中挂状态的宿主接线
+
+兵器打击由 `TechniqueWorldEffects` 在命中处直接挂，宿主不用另写。自己结算肢击的宿主在目标真正受伤后调
+`TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target, strike.getTargetStatusesList(), effect, hitHp))`，
+`hitHp` 是这一下打进的原版 HP，内伤按它定档。伤害宿主每次结算出打中部位时调 `TechniqueAfflictions.recordHitPart(target, partId)`；人体附属的伤害观察方已经接上，内伤按它分胸肺、腹中。
+执行 `status_benefit` 意图的宿主调三参 `TechniqueStatusBenefits.apply(entity, benefit, bodyScale(effect))`，引用和通用状态都走叠层规则。
+类人大脑在 `TechniqueAfflictions.immobilized` 为真时不决策、不导航。医疗类附属读条读满后调 `cure(target, stack)`，物品扣不扣由它自己定。

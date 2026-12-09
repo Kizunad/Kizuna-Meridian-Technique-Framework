@@ -58,6 +58,10 @@ final class TechniqueCombatEffects {
             validateSplash(strike);
         }
         validatePin(strike);
+        TechniqueConditions.validateTargets(strike.getTargetStatusesList(), "weapon_strike.target_statuses");
+        if (strike.hasCasterCost()) {
+            TechniqueConditions.validateCasterCost(strike.getCasterCost(), "weapon_strike.caster_cost");
+        }
         if (strike.hasInjuryOverride() && strike.getInjuryOverride() != InjuryKind.CUTTING
                 && strike.getInjuryOverride() != InjuryKind.BLUNT) {
             throw TechniqueErrors.invalid("injury_override", "未知致伤覆盖");

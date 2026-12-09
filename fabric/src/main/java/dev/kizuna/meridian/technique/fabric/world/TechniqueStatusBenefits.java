@@ -1,9 +1,14 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CasterCost;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryRoute;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StatusBenefit;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueEffect;
 import dev.kizuna.meridian.technique.server.TechniqueBenefits;
 import dev.kizuna.meridian.technique.server.TechniqueCatalogSource;
+import dev.kizuna.meridian.technique.server.TechniqueConditions;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,9 +59,93 @@ public final class TechniqueStatusBenefits {
         }
     }
 
+    public static void registerData(String source, List<StatusBenefit> statuses) {
+        // 数据文件登记的通用状态，不属于任何一式；必须在目录之前登记，目录里的引用才找得到。
+        for (StatusBenefit status : statuses) {
+            try {
+                registerEffect(TechniqueDefinition.getDefaultInstance(), status, MobEffectCategory.NEUTRAL);
+            } catch (IllegalArgumentException failure) {
+                throw new IllegalArgumentException(source + "：" + failure.getMessage(), failure);
+            }
+        }
+    }
+
+    public static void verifyReferences(List<TechniqueCatalogSource> sources) {
+        // 目录里的状态引用和命中挂状态都要指向已登记的通用状态；启动时就报，不等打中才炸。
+        for (var source : sources) {
+            for (var technique : source.catalog().getDefinitionsList()) {
+                for (var effect : technique.getEffectsList()) {
+                    List<TargetStatus> targets = List.of();
+                    if (effect.hasWeaponStrike()) {
+                        targets = effect.getWeaponStrike().getTargetStatusesList();
+                    } else if (effect.hasLimbStrike()) {
+                        targets = effect.getLimbStrike().getTargetStatusesList();
+                    } else if (effect.hasStatusBenefit() && TechniqueBenefits.reference(effect.getStatusBenefit())) {
+                        get(effect.getStatusBenefit().getId());
+                    }
+                    for (TargetStatus target : targets) {
+                        requireCondition(source.source() + " " + technique.getId(), target);
+                    }
+                    for (TargetStatus cost : casterCost(effect).getStatusesList()) {
+                        requireCost(source.source() + " " + technique.getId(), cost);
+                    }
+                }
+            }
+        }
+    }
+
+    private static CasterCost casterCost(TechniqueEffect effect) {
+        // 兵器打击、肢击才带出招代价；别的效果当没有。
+        if (effect.hasWeaponStrike()) {
+            return effect.getWeaponStrike().getCasterCost();
+        }
+        if (effect.hasLimbStrike()) {
+            return effect.getLimbStrike().getCasterCost();
+        }
+        return CasterCost.getDefaultInstance();
+    }
+
+    private static void requireCost(String location, TargetStatus cost) {
+        // 出招代价只挂分路的缠身伤势：固定一档、写明哪一路，按时消失的状态不能当代价。
+        requireCondition(location, cost);
+        var condition = benefits.get(cost.getStatusId()).benefit().getCondition();
+        if (!condition.hasLingering() || !TechniqueConditions.routed(condition.getLingering())) {
+            throw new IllegalArgumentException(location + "：出招代价只能是分路的缠身伤势：" + cost.getStatusId());
+        }
+    }
+
+    private static void requireCondition(String location, TargetStatus target) {
+        // 命中挂状态只接受通用状态，跃步、组织曲线不能挂到别人身上；指定路只给分路的缠身伤势。
+        String id = target.getStatusId();
+        Registered registered = benefits.get(id);
+        if (registered == null || !registered.benefit().hasCondition()) {
+            throw new IllegalArgumentException(location + "：命中挂状态要引用已登记的通用状态：" + id);
+        }
+        var condition = registered.benefit().getCondition();
+        boolean routed = condition.hasLingering() && TechniqueConditions.routed(condition.getLingering());
+        if (target.getRoute() != InjuryRoute.INJURY_ROUTE_UNSPECIFIED && !routed) {
+            throw new IllegalArgumentException(location + "：只有分路的缠身伤势能指定路：" + id);
+        }
+        if (condition.hasLingering() && target.getDurationMillis() != 0) {
+            throw new IllegalArgumentException(location + "：缠身伤势不按时消失，不写时长：" + id);
+        }
+    }
+
+    public static List<String> lingeringIds() {
+        // 带缠身伤势的通用状态 ID，按登记顺序。
+        return benefits.values().stream()
+                .filter(value -> value.benefit().getCondition().hasLingering())
+                .map(value -> value.benefit().getId())
+                .toList();
+    }
+
     private static void register(TechniqueDefinition technique, StatusBenefit benefit) {
         // 先验证身份和范围，再注册为可被原版命令补全的有益状态；26.2 的效果实例按注册项引用效果。
+        // 只写 id 的引用不另登记，指向数据文件或别处已登记的同名状态。
         TechniqueBenefits.validate(benefit);
+        if (TechniqueBenefits.reference(benefit)) {
+            return;
+        }
         Registered status = registerEffect(technique, benefit, MobEffectCategory.BENEFICIAL);
         if (benefit.hasWeaponHeat()) {
             var cooled = benefit.getWeaponHeat().getQuenched();
@@ -72,8 +161,13 @@ public final class TechniqueStatusBenefits {
             throw new IllegalArgumentException("状态增益身份重复：" + id);
         }
         Identifier effectId = Identifier.parse(id);
-        Holder<MobEffect> effect = Registry.registerForHolder(BuiltInRegistries.MOB_EFFECT, effectId,
-                new QuietBenefit(category, benefit.getColorRgb()));
+        MobEffect created;
+        if (benefit.hasCondition()) {
+            created = new TechniqueConditionEffect(benefit);
+        } else {
+            created = new QuietBenefit(category, benefit.getColorRgb());
+        }
+        Holder<MobEffect> effect = Registry.registerForHolder(BuiltInRegistries.MOB_EFFECT, effectId, created);
         Identifier movementModifier = effectId.withPath(path -> path + "/movement_speed");
         Registered result = new Registered(benefit, technique, effect, movementModifier);
         benefits.put(id, result);
@@ -179,6 +273,37 @@ public final class TechniqueStatusBenefits {
     }
 
     public static void apply(LivingEntity actor, StatusBenefit benefit) {
+        // 引用按登记的状态挂；通用状态走挂状态的叠层规则，强度 1。
+        if (TechniqueBenefits.reference(benefit) || benefit.hasCondition()) {
+            applyCondition(actor, benefit, 1);
+            return;
+        }
+        applyRegistered(actor, benefit);
+    }
+
+    public static void apply(LivingEntity actor, StatusBenefit benefit, double bodyScale) {
+        // 施放意图带了身体加成的，增益式的强度和时长也乘它。
+        if (TechniqueBenefits.reference(benefit) || benefit.hasCondition()) {
+            applyCondition(actor, benefit, bodyScale);
+            return;
+        }
+        applyRegistered(actor, benefit);
+    }
+
+    private static void applyCondition(LivingEntity actor, StatusBenefit benefit, double bodyScale) {
+        // 自身增益也是一次「挂状态」：时长取引用写的覆盖值，没写就用登记的时长。
+        Registered registered = get(benefit.getId());
+        if (!registered.benefit().hasCondition()) {
+            throw new IllegalArgumentException("状态引用只能指向通用状态：" + benefit.getId());
+        }
+        var status = TargetStatus.newBuilder()
+                .setStatusId(benefit.getId())
+                .setDurationMillis(benefit.getDurationMillis())
+                .build();
+        TechniqueAfflictions.apply(actor, status, bodyScale);
+    }
+
+    private static void applyRegistered(LivingEntity actor, StatusBenefit benefit) {
         // 直接替换同身份状态，使重复施放只刷新持续时间且不保留高等级。
         Registered registered = get(benefit.getId());
         if (!registered.benefit().equals(benefit)) {

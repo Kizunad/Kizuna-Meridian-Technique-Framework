@@ -191,13 +191,18 @@ public final class TechniqueCatalogDiscovery {
     }
 
     static List<String> customPaths(ModContainer mod) {
-        // 单字符串与字符串数组等价；其他值类型及非字符串成员直接报错。
+        // 功法目录清单。
+        return customPaths(mod, CUSTOM_KEY);
+    }
+
+    static List<String> customPaths(ModContainer mod, String key) {
+        // 单字符串与字符串数组等价；其他值类型及非字符串成员直接报错。目录清单和状态文件共用。
         var metadata = mod.getMetadata();
-        CustomValue value = metadata.getCustomValue(CUSTOM_KEY);
+        CustomValue value = metadata.getCustomValue(key);
         if (value == null) {
             return List.of();
         }
-        String location = metadata.getId() + ":custom." + CUSTOM_KEY;
+        String location = metadata.getId() + ":custom." + key;
         if (value.getType() == CustomValue.CvType.STRING) {
             return List.of(value.getAsString());
         }
@@ -214,7 +219,7 @@ public final class TechniqueCatalogDiscovery {
         return List.copyOf(paths);
     }
 
-    private static Path resource(ModContainer mod, String path) {
+    static Path resource(ModContainer mod, String path) {
         // 路径仅指向所属模组资源；后缀明确决定解析格式。
         String source = mod.getMetadata().getId() + ":" + path;
         List<String> parts = Arrays.asList(path.split("/"));

@@ -19,5 +19,21 @@
   "screen.meridian_technique.studied.generic.5": "Closing my eyes to trace it again, my body moves faster than thought; there is no longer any need to memorize.",
   "screen.meridian_technique.studied.generic.6": "Who knows how many hands this tattered scroll has passed through, yet today its broken thread is mended in my palms.",
   "screen.meridian_technique.studied.generic.7": "My breathing settles deeper into my core; the restless heat in my chest fades, leaving only clarity.",
-  "screen.meridian_technique.studied.generic.8": "The ink has long turned cold, yet the spirit in the words still burns warm, as if an old master stands right before me offering guidance."
+  "screen.meridian_technique.studied.generic.8": "The ink has long turned cold, yet the spirit in the words still burns warm, as if an old master stands right before me offering guidance.",
+  "effect.meridian_technique.acupoint_seal": "Sealed Acupoints",
+  "effect.meridian_technique.acupoint_seal.description": "A pressure point is sealed: you cannot walk, jump or begin a technique.",
+  "effect.meridian_technique.slow": "Sluggish",
+  "effect.meridian_technique.slow.description": "Your limbs feel heavy, as if wading through mud. Stacks deepen the drag.",
+  "effect.meridian_technique.freeze": "Frozen",
+  "effect.meridian_technique.freeze.description": "Cold locks your whole body under frost; you can only shiver until it thaws.",
+  "effect.meridian_technique.poison": "Poisoned",
+  "effect.meridian_technique.poison.description": "Poison in the blood takes a little health at a time. The right antidote cures it.",
+  "effect.meridian_technique.internal_injury": "Internal Injury",
+  "effect.meridian_technique.internal_injury.description": "Force driven inside you left a wound with no blood; your blows grow weak. It does not fade on its own: rest or treatment mends it.",
+  "effect.meridian_technique.slow_poison": "Slow Poison",
+  "effect.meridian_technique.slow_poison.description": "A sluggish poison that flares only now and then, wearing you down without killing. Rest eases it; an antidote cures it.",
+  "death.attack.meridian_technique.poison": "%1$s succumbed to poison",
+  "death.attack.meridian_technique.poison.player": "%1$s succumbed to poison while fighting %2$s",
+  "death.attack.meridian_technique.slow_poison": "%1$s succumbed to a lingering poison",
+  "death.attack.meridian_technique.slow_poison.player": "%1$s succumbed to %2$s's lingering poison"
 }

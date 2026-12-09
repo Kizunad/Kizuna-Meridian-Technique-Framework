@@ -346,6 +346,9 @@ public final class TechniqueScheduler {
         if (active.hasLockTarget()) {
             intent.setLockTarget(active.getLockTarget());
         }
+        if (active.hasBodyScale()) {
+            intent.setBodyScale(active.getBodyScale());
+        }
         return intent;
     }
 

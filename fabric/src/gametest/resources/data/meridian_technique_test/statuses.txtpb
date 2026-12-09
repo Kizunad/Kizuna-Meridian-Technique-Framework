@@ -1,0 +1,10 @@
+# 测试用数据注册状态：强度 1 时攻击 +2 的增益，验证数据文件入口和属性修正。
+statuses {
+  id: "meridian_technique_test:might"
+  duration_millis: 5000
+  color_rgb: 0xB03A2E
+  condition {
+    attributes { attribute_id: "minecraft:attack_damage" amount: 2 operation: ADD_VALUE }
+    max_stacks: 1
+  }
+}

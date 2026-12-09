@@ -313,6 +313,11 @@ final class TechniqueActivities {
         if (consumesBlockedAttack(start)) {
             active.setConsumedBlockedAttack(start.progress().getBlockedAttack());
         }
+        if (definition.hasBodyScaling()) {
+            // 身体加成只在起手读一次权威身体，此后各效果都用这一个系数，不逐刻读身体。
+            active.setBodyScale(TechniqueConditions.bodyScale(start.body(), definition.getBodyScaling(),
+                    start.binding().getSlotsList()));
+        }
         return active;
     }
 

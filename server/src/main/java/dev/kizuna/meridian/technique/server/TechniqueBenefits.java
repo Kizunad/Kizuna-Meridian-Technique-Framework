@@ -23,7 +23,16 @@ public final class TechniqueBenefits {
         // 搜索范围和飞行时间有界，防止内容数据制造无限扫描或持续免伤。
         TechniqueValues.id(benefit.getId(), "status_benefit.id");
         TechniqueValues.millis(benefit.getDurationMillis(), "status_benefit.duration_millis");
-        if (benefit.getDurationMillis() == 0 || benefit.getColorRgb() < 0
+        if (benefit.getReference()) {
+            // 引用只带 id 和可选时长；写了颜色或能力多半是把引用和定义混写了。
+            if (abilityCount(benefit) != 0 || benefit.getColorRgb() != 0) {
+                throw TechniqueErrors.invalid("status_benefit.reference", "引用只写 id 和可选时长");
+            }
+            return;
+        }
+        // 只有缠身伤势（内伤、慢毒）不按时消失，时长写 0；其余必须有时长。
+        boolean lingering = benefit.hasCondition() && benefit.getCondition().hasLingering();
+        if ((benefit.getDurationMillis() == 0 && !lingering) || benefit.getColorRgb() < 0
                 || benefit.getColorRgb() > MAX_COLOR || abilityCount(benefit) != 1) {
             throw TechniqueErrors.invalid("status_benefit", "必须恰有一种能力，且持续时间、颜色合法");
         }
@@ -31,6 +40,8 @@ public final class TechniqueBenefits {
             validateLeap(benefit.getLeap());
         } else if (benefit.hasTissue()) {
             validateTissue(benefit);
+        } else if (benefit.hasCondition()) {
+            TechniqueConditions.validateProfile(benefit.getCondition(), benefit.getDurationMillis());
         } else if (benefit.hasWeaponHeat()) {
             var heat = benefit.getWeaponHeat();
             StatusBenefit quenched = heat.getQuenched();
@@ -51,6 +62,11 @@ public final class TechniqueBenefits {
         }
     }
 
+    public static boolean reference(StatusBenefit benefit) {
+        // 显式标了 reference 的是引用，指向已注册的同名状态，由宿主初始化时核对；漏写能力的定义照旧拒绝。
+        return benefit.getReference();
+    }
+
     private static int abilityCount(StatusBenefit benefit) {
         // 状态能力必须恰有一种，避免宿主对同一效果产生歧义。
         int count = 0;
@@ -64,6 +80,9 @@ public final class TechniqueBenefits {
             count++;
         }
         if (benefit.hasWeaponHeat()) {
+            count++;
+        }
+        if (benefit.hasCondition()) {
             count++;
         }
         return count;

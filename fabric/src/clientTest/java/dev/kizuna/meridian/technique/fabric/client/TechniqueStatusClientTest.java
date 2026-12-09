@@ -66,7 +66,10 @@ public final class TechniqueStatusClientTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        // 每次创建独立世界，不能依赖被入口清掉的旧存档；状态机仍在客户端线程推进。
+        // 每次创建独立世界，不能依赖被入口清掉的旧存档；状态机仍在客户端线程推进。挂状态动图另跑，这里让开。
+        if (Boolean.getBoolean("meridian.afflictionClientTest")) {
+            return;
+        }
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             world.getConnection().waitForChunksRender();
             while (context.computeOnClient(client -> stage != Stage.DONE)) {

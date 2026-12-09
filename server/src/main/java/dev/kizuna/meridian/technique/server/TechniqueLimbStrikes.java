@@ -76,6 +76,10 @@ public final class TechniqueLimbStrikes {
         validateShape(strike, angle);
         validateKnockback(strike);
         validateDirect(strike);
+        TechniqueConditions.validateTargets(strike.getTargetStatusesList(), "limb_strike.target_statuses");
+        if (strike.hasCasterCost()) {
+            TechniqueConditions.validateCasterCost(strike.getCasterCost(), "limb_strike.caster_cost");
+        }
     }
 
     /** 这一下要不要走可信指定部位的直接伤害：指定了部位、带透劲或带命中附带。目标没绑身体时宿主仍走普通路。 */

@@ -121,6 +121,16 @@ loom {
             // 同源码集里的卷轴场景以此标记避开状态验收。
             vmArg '-Dmeridian.statusClientTest=true'
         }
+        afflictionClientTest {
+            client()
+            source sourceSets.clientTest
+            runDir 'build/afflictionclienttest'
+            programArgs '--width', '1280', '--height', '960'
+            vmArg '-Dfabric.client.gametest'
+            vmArg '-Dfabric.client.gametest.modid=meridian_technique_client_test'
+            // 只跑点穴、冰封的动图场景；卷轴和状态图标验收见到这个标记就让开。
+            vmArg '-Dmeridian.afflictionClientTest=true'
+        }
         statusRestartClientTest {
             client()
             source sourceSets.clientTest
@@ -230,6 +240,20 @@ tasks.named('runStatusClientTest') {
     doLast {
         if (!report.get().asFile.text.startsWith('success=true')) {
             throw new GradleException("状态客户端验收失败：${report.get().asFile}")
+        }
+    }
+}
+
+tasks.named('runAfflictionClientTest') {
+    def report = layout.buildDirectory.file('affliction-client-results.txt')
+    def options = layout.buildDirectory.file('afflictionclienttest/options.txt')
+    doFirst {
+        report.get().asFile.text = 'success=false\n'
+        skipAccessibilityOnboarding(options.get().asFile)
+    }
+    doLast {
+        if (!report.get().asFile.text.startsWith('success=true')) {
+            throw new GradleException("挂状态客户端动图失败：${report.get().asFile}")
         }
     }
 }

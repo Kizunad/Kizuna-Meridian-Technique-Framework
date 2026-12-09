@@ -830,3 +830,52 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 `TechniqueWeaponSplash.RELEASED` 在热兵实际释放后通知施放者和精确招式。挥空也通知，起手中断或热兵复核失败时没有释放事件。
 
 限时守式可在守效果声明 `maximum_hold_millis`。从起手结束的身体时刻起计，截止时收势；守方实际减伤时，可由伤害宿主将本次施放的格中收势与费用一起提交。守式可声明 `stamina.break_group` 共用破防期限，缺省键为本式 ID。`requires_guard_contact` 承接要求前式为限时守，收势全部走完才开窗，结束边界为开区间。格中资格随身体、前式施放号保存，下一式受理时消费，离场清除。
+
+## 通用状态、命中挂状态与身体加成
+
+`StatusBenefit.condition`（`ConditionProfile`）是第五种状态能力，和跃步、组织、普通、热兵恰有一种。它描述点穴、减速、冰冻、中毒、内伤和属性增益：`movement_speed_multiplier` 是强度 1 时的移速倍率，`immobilize` 定身，`frost` 结霜画面，`damage_over_time` 每隔 `interval_millis` 造成一笔伤害，`attributes` 是按强度线性放大的原版属性修正，`max_stacks` 定叠层，`cure_item_tags` 定解法，`lingering` 声明缠身伤势（见下节）。
+
+有害状态必须写 `presentation`（`HitPresentation`）：命中挂上（含叠层、加档）当刻在目标处播一次的原版简单粒子 `particle_id`、粒子数 `particle_count`（[1, 32]）和锚在目标处（`TARGET`）的声音 `sound`，附近玩家都看得见、听得见。每个状态各挑各的，不借别的状态的粒子、声音、图标、伤害类型；状态描述写在语言文件 `effect.<命名空间>.<路径>.description`。框架自带六个状态的这些资产由 `TechniqueStatusAssetsTest` 查重。增益状态可以不写命中表现。
+
+通用状态有两处来源：目录里的 `status_benefit`，和模组 `fabric.mod.json` 自定义键 `meridian_technique:statuses` 列出的 `StatusRegistry` 文本 protobuf。数据文件只收 `condition`，在目录之前登记。`reference: true` 的 `StatusBenefit` 是引用，只写 `id`（可带 `duration_millis`），指向已登记的同名状态；启动时核对，找不到就拒绝启动。
+
+`WeaponStrike.target_statuses=30` 与 `LimbStrike.target_statuses=22` 是命中挂状态，每击最多四条，同一状态不重复。只引用带 `condition` 的已登记状态。宿主在这一下真正打进伤害后挂，盾挡、守式整下接住都不挂；`chance` 掷几率，`spares_mortals` 对没绑身体或没有已开经脉的目标不挂。肢击的挂状态不改变走普通还是直接伤害路。
+
+强度存进原版效果等级：等级 + 1 = 强度 ÷ 0.05，上限 256 档。不叠的状态再中取强度大者、时长长者；可叠的强度相加到单次 × `max_stacks`，时长刷新为新的一次。持续伤害、结霜按剩余刻数对齐间隔结算，不逐刻读身体。
+
+`TechniqueDefinition.body_scaling=28` 声明身体加成：`slot_ids` 里各组织槽绑定肌肉的当下可用能力之和 ÷ 模板基础能力之和，读法和伤害附属的肌力系数一致，夹到 `[minimum, maximum]`。起手时从权威身体算一次，写进 `ActiveCast.body_scale=35`，此后每个 `EffectIntent.body_scale=28` 都带同一值；缺省按 1。现在它乘挂状态和自身通用状态的强度与时长。
+
+定身由本库的起手检查拒绝（原因「动弹不得」），原版近战由玩家攻击回调和 `Mob.doHurtTarget` 拦下。公开入口在 `TechniqueAfflictions`：`immobilized(LivingEntity)`、`curable(LivingEntity, ItemStack)`、`cure(LivingEntity, ItemStack)`（返回解掉几个）、`apply(LivingEntity, TargetStatus, double bodyScale)`、`strike(Hit)`、`bodyScale(EffectIntent)`。
+
+### 缠身伤势：内伤与慢毒
+
+`ConditionProfile.lingering=10`（`Lingering`）声明不按时消失、分路分档的伤势。这类状态 `duration_millis` 写 0，`max_stacks` 写 1，不能定身或结霜。伤势记在实体的持久附件 `meridian_technique:lingering` 上，每条是（状态、路、档数、静养起点）。原版效果时长无限，强度等于该状态各路档数之和，只负责图标、属性修正和持续伤害。牛奶、`/effect clear` 摘掉效果后，本刻末照附件挂回去。
+
+- **哪一路**：`TargetStatus.route=6` 指定路的最先；其次是耗真元的式（目录 `cost.qi` 非空）算 `qi_route`；再次是伤害宿主本刻记下的打中部位，查 `part_routes`；都没有就算 `default_route`。不写 `part_routes` 的伤势不分路，一律记 `INJURY_ROUTE_UNSPECIFIED`。`InjuryRoute`：`INJURY_ROUTE_CHEST_LUNG` 胸肺、`INJURY_ROUTE_ABDOMEN` 腹中、`INJURY_ROUTE_MERIDIAN` 经脉。
+- **几档**：这一下打进的原版 HP × 挂状态强度（含身体加成）÷ `hp_per_tier`，向上取整，至少 1，最多 `max_tier`。不是命中（直接调 `apply`）时按强度取整。同一路再中，档数相加到上限。
+- **静养**：每满 `rest_millis_per_tier`（一个游戏日 = 1200000）减一档。被生物打中、自己打中别人，都从那一刻重新计时；环境伤害和伤势自己的持续伤害不算。结算跟着效果的间隔走：有持续伤害的按 `interval_millis`，没有的每秒一次。
+- `DamageOverTime.spares_last_hp=3`：这一笔会打死就不打（慢毒）。
+
+功法框架自带两条：`meridian_technique:internal_injury`（三档；胸算胸肺、腹算腹中，其余部位和真元式算经脉；每档出手伤害少一成；静养一天一档）和 `meridian_technique:slow_poison`（不分路，三档；每十秒每档 0.25 HP，留最后一口气；解药解）。
+
+公开入口（`dev.kizuna.meridian.technique.fabric.world`）：
+
+| 入口 | 用途 |
+|---|---|
+| `TechniqueLingering.injuries(LivingEntity)` → `List<Injury(statusId, route, tier)>` | 把脉读详情 |
+| `TechniqueLingering.tier(LivingEntity, String statusId, InjuryRoute route)` → `int` | 读某一路几档 |
+| `TechniqueLingering.reduce(LivingEntity, String statusId, InjuryRoute route, int tiers)` → 剩下几档 | 对症减档，减到 0 那一路好了 |
+| `TechniqueLingering.reduceWorst(LivingEntity, String statusId, int tiers)` → 剩下总档数 | 通用方：从最重的一路减 |
+| `TechniqueAfflictions.cure(LivingEntity, ItemStack)` | 解药、内伤药整个解掉，各路一起去 |
+| `TechniqueAfflictions.apply(LivingEntity, TargetStatus, double bodyScale)` | 不经命中直接加伤（如运功疗伤被打断） |
+| `TechniqueAfflictions.recordHitPart(LivingEntity, String partId)` | 伤害宿主报本刻打中的部位 |
+| `TechniqueAfflictions.hit(caster, target, statuses, EffectIntent, double hitHp)` | 宿主打中后拼挂状态请求，带 HP 和是否真元式 |
+| `TechniqueAfflictions.backlash(LivingEntity caster, String castId, CasterCost cost)` → `Optional<String>` 发出的提示键 | 出招代价：一式到位那一刻调 |
+
+减档不重置静养计时；读写都在服务端线程。
+
+### 出招代价
+
+`WeaponStrike.caster_cost=31` 与 `LimbStrike.caster_cost=23`（`CasterCost`）是一式到位那一刻给施放者自己挂的缠身伤势，打没打中都算，起手被打断没到位的不算；同一次施放（`cast_id`）只付一次，多段的式也只算一次。`statuses` 一到四条，只能引用分路的缠身伤势，必须写 `route`，不写 `strength`、`chance`、`duration_millis`、`spares_mortals`：每条固定一档，身体加成按 1 算，不随招缩放。那一路满档后不再加档，但静养从这一刻重新计时。挂上后在施放者处播这个状态的命中表现；施放者是玩家时发动作栏提示：升到第 n 档发 `<message_key>.<n>`，已满档发 `<message_key>.capped`，同一人 30 秒内最多发一次。语言键由出书的内容包提供。
+
+兵器式由 `TechniqueWorldEffects.strike` 在挥手后、选目标前调；肢击由宿主（人体附属 `HumanLimbStrikes.strike`）在挥手后调 `TechniqueAfflictions.backlash`。

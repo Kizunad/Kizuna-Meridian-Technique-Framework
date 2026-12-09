@@ -2,6 +2,7 @@
 
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -169,7 +170,8 @@ class GeneratorTest(unittest.TestCase):
             self.skipTest("没有 protoc 或 Framework 主线树，跳过真 proto 解析")
         cls = catalog_schema.message_class(work=self.root / "schema")
         self.assertIsNone(catalog_schema.parse_error(text, cls))
-        self.assertIn("body_scaling", catalog_schema.parse_error(text.replace("  category: ATTACK", "  category: ATTACK\n  body_scaling { ability: BURST }", 1), cls))
+        # 12-10 效果库 1.5（Technique 32184b0）已把 body_scaling 合进主线 proto：带上它也要能解析，开关可以打开了。
+        self.assertIsNone(catalog_schema.parse_error(text.replace("  category: ATTACK", "  category: ATTACK\n  body_scaling { ability: BURST }", 1), cls))
 
     def test_statuses_and_body_scaling_reach_the_catalog(self):
         # 效果库第 1 项：式卡 statuses 进 weapon_strike.target_statuses，body 进 body_scaling；未登记的状态 ID 报错。
@@ -192,6 +194,70 @@ class GeneratorTest(unittest.TestCase):
         bad = card.replace("meridian_technique:poison", "demo:unknown")
         (self.book / "demo_upper.card.toml").write_text(bad, encoding="utf-8")
         self.assertIn("没登记", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+
+    def test_injury_route_and_lingering_checks(self):
+        # 效果库第 1.5 项：route 只写在分路的缠身伤势上；缠身伤势不许写 duration_ms；慢毒已登记。
+        self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
+
+        def errors_for(statuses):
+            card = VOLUME.replace('clip = "demo_a"', f'clip = "demo_a"\nstatuses = [{statuses}]')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertEqual(errors_for('{ id = "meridian_technique:internal_injury", route = "INJURY_ROUTE_MERIDIAN" }, '
+                                    '{ id = "meridian_technique:slow_poison" }'), "")
+        self.assertIn("分路", errors_for('{ id = "meridian_technique:poison", route = "INJURY_ROUTE_MERIDIAN" }'))
+        self.assertIn("route 应取", errors_for('{ id = "meridian_technique:internal_injury", route = "INJURY_ROUTE_ARM" }'))
+        self.assertIn("duration_ms", errors_for('{ id = "meridian_technique:slow_poison", duration_ms = 4000 }'))
+        errors_for('{ id = "meridian_technique:internal_injury", route = "INJURY_ROUTE_MERIDIAN" }')
+        self.gen()
+        text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
+        self.assertIn("route: INJURY_ROUTE_MERIDIAN", text)
+
+    def test_backlash_writes_caster_cost_lang_keys_and_gametest_check(self):
+        # 残本代价（用户 12-04）：书级 backlash → 每式 caster_cost、四个提示键加 .cost、GameTest 每式核施放者 +1 档。
+        (self.book / "book.toml").write_text(BOOK.replace('lore = "测试书"', 'lore = "测试书"\nbacklash = { route = "INJURY_ROUTE_MERIDIAN" }'),
+                                            encoding="utf-8")
+        self.assertIn("effects_fields", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+        self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        self.gen()
+        text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        for definition in catalog["definitions"]:
+            strike = [e for e in definition["effects"] if "weapon_strike" in e][0]["weapon_strike"][0]
+            cost = strike["caster_cost"][0]
+            self.assertEqual(cost["message_key"], ["book.demo.demo_sword.backlash"])
+            self.assertEqual(cost["statuses"][0]["status_id"], ["meridian_technique:internal_injury"])
+            self.assertEqual(cost["statuses"][0]["route"], ["INJURY_ROUTE_MERIDIAN"])
+            self.assertNotIn("strength", cost["statuses"][0])
+        zh = json.loads((self.repo / "fabric/src/main/resources/assets/demo/lang/zh_cn.json").read_text(encoding="utf-8"))
+        for key in ("backlash.1", "backlash.2", "backlash.3", "backlash.capped", "cost"):
+            self.assertIn(f"book.demo.demo_sword.{key}", zh)
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertIn("import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;", java)
+        self.assertEqual(java.count("== backlash + 1"), 2)  # strike、fist 两个助手各一处
+        effects = Path.home() / "Code/wt-technique-effects-injury"
+        if not catalog_schema.available() or not effects.exists():
+            self.skipTest("没有 protoc 或效果库 1.5 树，跳过真 proto 解析")
+        # 效果库的 proto 和主线 proto 同名，进同一个描述符池会冲掉别的用例：放到子进程里解析。
+        script = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import catalog_schema as c; "
+                  "cls = c.message_class(technique=Path(sys.argv[2]), work=Path(sys.argv[3])); "
+                  "print(c.parse_error(Path(sys.argv[4]).read_text(encoding='utf-8'), cls) or 'OK')")
+        catalog_path = self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb"
+        result = subprocess.run([sys.executable, "-c", script, str(Path(__file__).resolve().parents[1]), str(effects),
+                                 str(self.root / "schema"), str(catalog_path)], capture_output=True, text=True, timeout=300)
+        self.assertEqual(result.stdout.strip(), "OK", result.stderr[-2000:])
+        (self.book / "book.toml").write_text(BOOK.replace('lore = "测试书"', 'lore = "测试书"\nbacklash = { route = "INJURY_ROUTE_MERIDIAN", strength = 2 }'),
+                                            encoding="utf-8")
+        self.assertIn("只写 route", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+
+    def test_plain_book_gametest_has_no_lingering_import(self):
+        # 没写 backlash 的书（主线全部）生成的 GameTest 不能引效果库 1.5 才有的类。
+        self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
+        self.gen()
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertNotIn("TechniqueLingering", java)
 
     def test_existing_files_only_grow_and_second_run_writes_nothing(self):
         self.gen()

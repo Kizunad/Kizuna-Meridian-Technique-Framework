@@ -69,7 +69,12 @@ ELEMENT_NAMES = {"metal": "金", "wood": "木", "water": "水", "fire": "火", "
 TISSUES = {"arms": ("human:arm_muscle", "两臂", "Arm "), "legs": ("human:leg_muscle", "两腿", "Leg ")}
 PEAKS = ("strength", "burst", "endurance", "recovery", "tempo")
 PEAK_NAMES = {"strength": "力量", "burst": "爆发", "endurance": "耐力", "recovery": "恢复", "tempo": "动作速度"}
-STATUS_FIELDS = {"id", "strength", "duration_ms", "chance", "spares_mortals"}
+STATUS_FIELDS = {"id", "strength", "duration_ms", "chance", "spares_mortals", "route"}
+# 缠身伤势分路（效果库第 1.5 项，proto TargetStatus.route = 6）。只能写在 pipeline.toml [statuses].routed 列的状态上。
+INJURY_ROUTES = ("INJURY_ROUTE_CHEST_LUNG", "INJURY_ROUTE_ABDOMEN", "INJURY_ROUTE_MERIDIAN")
+# 残本代价（用户 12-04 定）：书级 backlash = { route = … }，每式出招给施放者自己挂一档这条缠身伤势。
+BACKLASH_STATUS = "meridian_technique:internal_injury"
+BACKLASH_FIELDS = {"route"}
 
 
 class CardError(Exception):
@@ -152,6 +157,7 @@ class Book:
     kind: str = "weapon"  # weapon：兵器书；inner：内功心法；fist：拳掌（不握兵器、不分手、书级 arm_rules）
     arm_rules: dict = None
     playstyle: str = ""  # 一部书的打法特点（总表卡首那一句）
+    backlash: dict = None  # 残本代价：{ route = "INJURY_ROUTE_MERIDIAN" }，每式写 caster_cost
 
     @property
     def inner(self):
@@ -193,7 +199,7 @@ def load_book(directory):
                 head.get("catalog", f"data/{head['namespace']}/{head['book']}.txtpb"), head.get("handed_prefix", []),
                 head["gametest"], head.get("humanoid", []), [], head.get("lore", ""),
                 head.get("weapon_items", []), head.get("strike_kind", ""), head.get("injury_kind", "CUTTING"), kind,
-                head.get("arm_rules"), head.get("playstyle", ""))
+                head.get("arm_rules"), head.get("playstyle", ""), head.get("backlash"))
     for path in sorted(directory.glob("*.card.toml")):
         book.volumes.append(load_volume(path))
     book.volumes.sort(key=lambda v: v.order)
@@ -287,6 +293,8 @@ def body_of(form, rules):
 def status_errors(form, rules, where):
     """命中挂状态：只能引用 pipeline.toml [statuses] 里登记过的状态 ID，字段和范围照 TargetStatus。"""
     known = rules.pipeline["statuses"]["known"]
+    routed = set(rules.pipeline["statuses"].get("routed", []))
+    lingering = set(rules.pipeline["statuses"].get("lingering", []))
     errors, seen = [], set()
     if len(form.statuses) > 4:
         errors.append(f"{where}：命中挂状态最多 4 条")
@@ -308,7 +316,46 @@ def status_errors(form, rules, where):
             errors.append(f"{where}：挂状态 {sid} 的 duration_ms 要在 [0, 300000]")
         if not 0 < status.get("chance", 1) <= 1:
             errors.append(f"{where}：挂状态 {sid} 的 chance 要在 (0, 1]")
+        if "route" in status:
+            if status["route"] not in INJURY_ROUTES:
+                errors.append(f"{where}：挂状态 {sid} 的 route 应取 {list(INJURY_ROUTES)}")
+            if sid not in routed:
+                errors.append(f"{where}：route 只能写在分路的缠身伤势上（{sorted(routed)}），{sid} 不分路，框架启动会报错")
+        if sid in lingering and "duration_ms" in status:
+            errors.append(f"{where}：{sid} 是缠身伤势，不按时消失，不许写 duration_ms")
     return errors
+
+
+def backlash_errors(book, rules):
+    """残本代价：书级 backlash 只认 route；框架要求分路伤势必写 route，不许写强度、几率、时长（固定一档）。"""
+    if book.backlash is None:
+        return []
+    errors = []
+    if not effects_fields(rules):
+        errors.append("book.toml backlash（残本代价）要等效果库合进主线、pipeline.toml [catalog] effects_fields 打开后才能用")
+    if not isinstance(book.backlash, dict):
+        return errors + ["book.toml backlash 要写成 { route = \"INJURY_ROUTE_MERIDIAN\" }"]
+    unknown = set(book.backlash) - BACKLASH_FIELDS
+    if unknown:
+        errors.append(f"book.toml backlash 有不认得的字段 {sorted(unknown)}（残本代价固定一档，只写 route）")
+    if book.backlash.get("route") not in INJURY_ROUTES:
+        errors.append(f"book.toml backlash.route 应取 {list(INJURY_ROUTES)}")
+    if BACKLASH_STATUS not in rules.pipeline["statuses"].get("routed", []):
+        errors.append(f"pipeline.toml [statuses].routed 里没有 {BACKLASH_STATUS}，残本代价挂不上")
+    if book.inner:
+        errors.append("内功书没有打击，不收残本代价（caster_cost 只在 weapon_strike、limb_strike 上）")
+    return errors
+
+
+def backlash_key(book):
+    return f"book.{book.namespace}.{book.id}.backlash"
+
+
+def caster_cost_lines(book):
+    """书级 backlash → 每式 caster_cost：给施放者经脉一档内伤，框架发 <message_key>.1/.2/.3/.capped。"""
+    return ["      caster_cost {",
+            f'        statuses {{ status_id: "{BACKLASH_STATUS}" route: {book.backlash["route"]} }}',
+            f'        message_key: "{backlash_key(book)}"', "      }"]
 
 
 def check_book(book, rules):
@@ -320,6 +367,7 @@ def check_book(book, rules):
     for dup in {i for i in ids if ids.count(i) > 1}:
         errors.append(f"式 ID 重复：{dup}")
     volume_ids = {v.id for v in book.volumes}
+    errors += backlash_errors(book, rules)
     for volume in book.volumes:
         if (volume.family == INNER) != book.inner:
             errors.append(f"{volume.id}：内功卷只能放在 kind = \"inner\" 的书里，兵器卷不能放进内功书")
@@ -733,6 +781,8 @@ def target_status_lines(form):
             lines.append(f"        chance {{ value: {num(status['chance'])} unit: RATIO }}")
         if status.get("spares_mortals"):
             lines.append("        spares_mortals: true")
+        if "route" in status:
+            lines.append(f"        route: {status['route']}")
         lines.append("      }")
     return lines
 
@@ -811,6 +861,8 @@ def definition(book, volume, form, clock, n, rules, text):
               f'      main_hand_damage_type_id: "{fid}_main_hand"', f'      off_hand_damage_type_id: "{fid}_off_hand"']
     if effects:
         lines += target_status_lines(form)
+        if book.backlash:
+            lines += caster_cost_lines(book)
     lines += ["    }", "  }"]
     name = text.get(f"technique.{book.namespace}.{form.id}", PLACEHOLDER)
     note = text.get(f"technique.{book.namespace}.{form.id}.note", PLACEHOLDER)
@@ -933,6 +985,8 @@ def limb_definition(book, volume, form, clock, n, rules, text):
             if key in form.penetration:
                 lines.append(f"        {key} {{ value: {num(form.penetration[key])} unit: RATIO }}")
         lines.append("      }")
+    if effects_fields(rules) and book.backlash:
+        lines += caster_cost_lines(book)
     lines += ["    }", "  }"]
     name = text.get(f"technique.{book.namespace}.{form.id}", PLACEHOLDER)
     note = text.get(f"technique.{book.namespace}.{form.id}.note", PLACEHOLDER)
@@ -1116,6 +1170,9 @@ def lang_keys(book):
         keys += [f"technique.{ns}.{volume.id}.studied.{i}" for i in range(1, STUDIED_LINES + 1)]
     if book.refusal_key and f".{ns}." in book.refusal_key:
         keys.append(book.refusal_key)
+    if book.backlash:
+        # 框架只发这四个（内伤满 3 档）；阅读页另读 .cost。语言文件由书的内容包带。
+        keys += [f"{backlash_key(book)}.{n}" for n in ("1", "2", "3", "capped")] + [f"book.{ns}.{book.id}.cost"]
     return keys
 
 
@@ -1287,6 +1344,16 @@ def gametest(book, clocks, nums, rules):
     timeout = max([90] + [t + 20 for t in plateaus])
     first = book.volumes[0]
     mortal_ok = "true" if first.realm == "凡人" else "false"
+    # 残本书：每式核一次「出招后施放者经脉 +1 档」。只在 backlash 时引 TechniqueLingering（效果库 1.5 才有）。
+    backlash = bool(book.backlash) and effects_fields(rules)
+    lingering_import = ("import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;\n"
+                        "import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryRoute;\n") if backlash else ""
+    route = book.backlash["route"] if backlash else ""
+    backlash_before = (f'\n        int backlash = TechniqueLingering.tier(player, "{BACKLASH_STATUS}", InjuryRoute.{route});'
+                       if backlash else "")
+    backlash_check = (f'\n                        test.assertTrue(TechniqueLingering.tier(player, "{BACKLASH_STATUS}", '
+                      f'InjuryRoute.{route}) == backlash + 1,\n                                "残本代价：出招后施放者应 +1 档 " + form.id);'
+                      if backlash else "")
     return f"""package {spec['package']};
 
 // {GENERATED}
@@ -1302,7 +1369,7 @@ import dev.kizuna.meridian.story.fabric.YunxiGameTest.ObservedCow;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.TechniqueScrollItems;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
-import java.util.List;
+{lingering_import}import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -1390,7 +1457,7 @@ public final class {cls} {{
         double radians = Math.toRadians(form.facing);
         // Framework 扇区朝向 = Vec3.directionFromRotation(0, yaw + facing_offset) = (-sin, cos)；enemy 的 right 取 x 负向，所以这里传 +sin。
         var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
-        double qi = lumen(player);
+        double qi = lumen(player);{backlash_before}
         int previous = YunxiWorkReceipts.read(player).size();
         var result = cast(player, form.id);
         test.assertTrue(result.hasBinding(), "施放未受理 " + form.id + " " + result);
@@ -1415,7 +1482,7 @@ public final class {cls} {{
                         test.assertTrue(target.hits == 1, "到位那一刻未中 " + target.hits);
                         test.assertTrue(Math.abs(target.damage - form.dose()) < DOSE_EPSILON,
                                 "铁剑剂量 实际 " + target.damage + " 应为 " + form.dose());
-                        test.assertTrue((form.id + suffix).equals(target.damageType), "伤害手别错误 " + target.damageType);
+                        test.assertTrue((form.id + suffix).equals(target.damageType), "伤害手别错误 " + target.damageType);{backlash_check}
                     }}
                 }}).thenSucceed();
     }}
@@ -1434,7 +1501,7 @@ public final class {cls} {{
         double reach = Math.min(1.6, form.distance - 0.4);
         double radians = Math.toRadians(form.facing);
         var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
-        double qi = lumen(player);
+        double qi = lumen(player);{backlash_before}
         int previous = YunxiWorkReceipts.read(player).size();
         var result = cast(player, form.id);
         test.assertTrue(result.hasBinding(), "施放未受理 " + form.id + " " + result);
@@ -1456,7 +1523,7 @@ public final class {cls} {{
                         test.assertTrue(Math.abs(target.damage - form.dose()) < DOSE_EPSILON,
                                 "空手剂量 实际 " + target.damage + " 应为 " + form.dose());
                         test.assertTrue(form.damageType.endsWith(":" + target.damageType) || form.damageType.equals(target.damageType),
-                                "伤害身份错误 " + target.damageType);
+                                "伤害身份错误 " + target.damageType);{backlash_check}
                     }}
                 }}).thenSucceed();
     }}

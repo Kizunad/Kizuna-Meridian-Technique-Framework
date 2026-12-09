@@ -102,8 +102,14 @@ known = [
   "meridian_technique:slow",            # 迟滞：强度 1 走六成，5 秒，叠 3 层
   "meridian_technique:freeze",          # 冰封：定身加结霜 2.5 秒，不叠
   "meridian_technique:poison",          # 中毒：每秒 0.5 HP，10 秒，叠 5 层，解药解
-  "meridian_technique:internal_injury", # 内伤：每两秒 0.25 HP，30 秒，叠 3 层（抽象内伤，伤处字段预留）
+  "meridian_technique:internal_injury", # 内伤：不按时消失，按部位分路（胸肺、腹中、经脉）、按劲分三档，静养一天一档
+  "meridian_technique:slow_poison",     # 慢毒：不分路，三档，每十秒每档 0.25 HP，留最后一口气；解药解
 ]
+# 分路的缠身伤势（效果库第 1.5 项）：式卡 statuses 只有这些能写 route；不写就照打中的部位和这一式耗不耗真元定。
+# 点穴类的式写 INJURY_ROUTE_MERIDIAN。书级 backlash（残本代价）挂的也是这里的内伤。
+routed = ["meridian_technique:internal_injury"]
+# 缠身伤势不按时消失：式卡 statuses 里不许写 duration_ms。
+lingering = ["meridian_technique:internal_injury", "meridian_technique:slow_poison"]
 
 # ── 内功心法（buff 分支，orch 12-04）─────────────────────
 # 式型 buff、兵器族「内功」：耗本行真元（ATTRIBUTE_AT_LEAST_PHASE），不收体力；给自身一组肌肉挂 status_benefit 能力曲线。

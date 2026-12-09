@@ -50,7 +50,7 @@
 | `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
 | `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |
 | `body` | 身体加成：`{ muscles = ["arm","core","legs"], ability = "force"/"burst"/"endurance", range = [下, 上] }`。不写按 pipeline.toml 的式型缺省，带上步的另加腿和爆发。**必须能落到非空**（用户 12-03）。由 `pipeline.toml` 的 `[catalog] effects_fields` 开关决定写不写目录 `body_scaling`（缺省关：效果库合进 Framework 主线前写进去会解析失败；0.1.1 前要打开），开时：arm 读持剑臂槽、legs 读双腿槽（没上步的加一个可选腿槽，伤了腿照样能出招，不收腿的体力），core 人体仓还没有躯干肌肉标签、暂不读；能力取第一项。起手时冻结系数，现在缩放挂状态的强度和时长 | 按式型 |
-| `statuses` | 命中挂状态：`[{ id, strength = 1, duration_ms = 0, chance = 1, spares_mortals = false }]`，最多 4 条，同一状态一条。`id` 只能取 pipeline.toml `[statuses].known` 里的（点穴、迟滞、冰封、中毒、内伤）；`duration_ms` 0 用状态自己的时长；`spares_mortals` 对凡人不挂。打中（真正打进伤害）才挂，盾挡、守式整下接住都不挂 | 无 |
+| `statuses` | 命中挂状态：`[{ id, strength = 1, duration_ms = 0, chance = 1, spares_mortals = false }]`，最多 4 条，同一状态一条。`id` 只能取 pipeline.toml `[statuses].known` 里的（点穴、迟滞、冰封、中毒、内伤）；`duration_ms` 0 用状态自己的时长；`spares_mortals` 对凡人不挂。打中（真正打进伤害）才挂，盾挡、守式整下接住都不挂。缠身伤势（内伤、慢毒，`[statuses].lingering`）不按时消失，不许写 `duration_ms`；分路的（内伤，`[statuses].routed`）可写 `route = "INJURY_ROUTE_CHEST_LUNG" / "INJURY_ROUTE_ABDOMEN" / "INJURY_ROUTE_MERIDIAN"`，点穴类写经脉，不写就照打中部位和这一式耗不耗真元定；写在不分路的状态上 check 报错。要 `effects_fields` 打开 | 无 |
 | `deviation` | 偏离：`{ quantity, sigma, reason, pays }`。剪辑定了时刻，所以只能偏 `M`、`冷却`、`距离`；超 ±2σ 必须写 `pays` | 空 |
 | `ai` | 和式型默认 `ai_hints` 的差，字段路径同 proto，如 `"combat.surrounded_weight" = 4` | 空 |
 | `follow_up` | 承接：`{ from = 前式, start_ms, recovery_start_ratio = 0.5, after_recovery_millis = 500 }` | 空 |
@@ -131,7 +131,8 @@ Framework 主线不许显式主副手伤害身份配 `can_two_hand`，所以 12-
 - 式型 `held_guard`（持守格）：通用格挡（规划 34）全游戏只此一式。
 - 擒拿、摔（`grapple`、`throw`）和练功（`practice`）：袖手拳的背摔、缠腕、打木桩都是手写，流水线只出 `limb_strike`。
 - 双手握持加力（`two_hand`）：见上表，等 Framework 允许显式身份配双手。
-- 框架还没有的效果：吸内力、暗器投掷、拉拽（效果库第 2–4 项做完再登记）。点穴、内伤、中毒、冰冻、减速已能用 `statuses` 写。
+- 框架还没有的效果：吸内力、暗器投掷、拉拽（效果库第 2–4 项做完再登记）。点穴、内伤、慢毒、中毒、冰冻、减速已能用 `statuses` 写（要 `effects_fields` 打开）。
+- 残本代价（用户 12-04）：book.toml 写 `backlash = { route = "INJURY_ROUTE_MERIDIAN" }`，每一式出招时给施放者自己挂一档经脉内伤（目录 `caster_cost`，固定一档，不随身体加成缩放）。语言键要补齐 `book.<ns>.<书>.backlash.1/.2/.3/.capped`（框架发的四条提示）和阅读页的 `book.<ns>.<书>.cost`；GameTest 每式多核一次「出招后施放者经脉 +1 档」。内功书不收。要 `effects_fields` 打开。
 - 多拍式：太极剑和现有剪辑都是一拍；多拍剪辑的时刻读法等第一部多拍书再加。
 
 ## 样例

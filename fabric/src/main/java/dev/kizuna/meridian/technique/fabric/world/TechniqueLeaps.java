@@ -36,6 +36,8 @@ public final class TechniqueLeaps {
     private static final Logger LOG = LoggerFactory.getLogger(TechniqueLeaps.class);
     private static final long MILLIS_PER_TICK = 50;
     private static final int MAX_FLIGHT_TICKS = 200;
+    /** 两次 travel 之间位置跳开超过这个距离（4 格）就当被传送了。 */
+    private static final double DISPLACED_DISTANCE_SQR = 16.0;
     private static final float STEP_VOLUME = 0.15F;
     private static final double DIRECTION_EPSILON = 0.000001;
     private static final double LANDING_CONTACT_REACH = 0.5;
@@ -80,6 +82,9 @@ public final class TechniqueLeaps {
         // 飞行状态挂在实体上，卸载自动释放。
     }
 
+    /** 服务端着地判断向下探的距离，够盖住移动包的浮点误差，又远小于一步台阶。 */
+    private static final double GROUND_PROBE = 0.05;
+
     public static Jump jump(LivingEntity actor) {
         // 潜行、液体和骑乘使用原版跳跃，不消费额外体力。
         var registered = TechniqueStatusBenefits.activeLeap(actor).orElse(null);
@@ -97,8 +102,17 @@ public final class TechniqueLeaps {
     private static boolean ready(LivingEntity actor) {
         // 落地间隔按服务端世界时间计，本地玩家使用服务端回执里的同一刻度。
         var access = (TechniqueLeapAccess) actor;
-        return access.meridian$getLeap() == null && actor.onGround()
+        return access.meridian$getLeap() == null && grounded(actor)
                 && actor.level().getGameTime() >= access.meridian$getLeapReadyTick();
+    }
+
+    static boolean grounded(LivingEntity actor) {
+        // 起跳前的着地判断。服务端不信玩家移动包里的 onGround：自己看脚下一小段有没有碰撞，
+        // 否则能在半空付费起跳，还能借起跳清掉下落距离免摔伤。客户端预测仍用本地 onGround。
+        if (actor.level().isClientSide()) {
+            return actor.onGround();
+        }
+        return !actor.level().noCollision(actor, actor.getBoundingBox().move(0, -GROUND_PROBE, 0));
     }
 
     public static Jump start(LivingEntity actor, TechniqueStatusBenefits.Registered registered,
@@ -118,6 +132,9 @@ public final class TechniqueLeaps {
         }
         TechniqueService.LeapExertion exertion = pay(actor, registered, castId);
         if (!exertion.accepted()) {
+            if (actor instanceof ServerPlayer player) {
+                TechniqueLeapNetworking.noteRejected(player);
+            }
             weakNotice(actor, registered);
             publishLeap(new LeapAttempt(actor, landing, Jump.ORDINARY, exertion));
             return Jump.ORDINARY;
@@ -255,7 +272,7 @@ public final class TechniqueLeaps {
             return false;
         }
         if (!actor.isAlive() || actor.isPassenger() || actor.isInWater() || actor.isInLava()
-                || flight.ticks >= MAX_FLIGHT_TICKS) {
+                || flight.ticks >= MAX_FLIGHT_TICKS || displaced(actor, flight)) {
             finish(actor, flight, LeapResult.CANCELLED);
             return false;
         }
@@ -266,6 +283,8 @@ public final class TechniqueLeaps {
             flight.preLandingContact = preLandingContact(actor, flight, before, actor.position());
         }
         flight.ticks++;
+        flight.level = actor.level();
+        flight.lastPosition = actor.position();
         Vec3 moved = actor.position().subtract(before);
         if (actor instanceof ServerPlayer player) {
             player.doCheckFallDamage(moved.x, moved.y, moved.z, actor.onGround());
@@ -388,6 +407,21 @@ public final class TechniqueLeaps {
         actor.setDeltaMovement(Vec3.ZERO);
         actor.fallDistance = 0;
         finish(actor, flight, LeapResult.LANDED);
+    }
+
+    /** 这名实体此刻是否在跃步轨迹上。 */
+    public static boolean leaping(LivingEntity actor) {
+        return ((TechniqueLeapAccess) actor).meridian$getLeap() != null;
+    }
+
+    static boolean displaced(LivingEntity actor, TechniqueLeapFlight flight) {
+        // 上一 tick 走完轨迹后被挪走了：换了维度，或传送、珍珠、紫颂果一下挪出几格。
+        // 轨迹按旧位置算的，不能接着飞；挤推和击退只差零点几格，不算。
+        if (flight.lastPosition == null) {
+            return false;
+        }
+        return actor.level() != flight.level
+                || actor.position().distanceToSqr(flight.lastPosition) > DISPLACED_DISTANCE_SQR;
     }
 
     public static void cancel(LivingEntity actor) {

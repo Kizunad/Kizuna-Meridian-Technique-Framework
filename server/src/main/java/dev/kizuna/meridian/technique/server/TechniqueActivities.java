@@ -414,6 +414,10 @@ final class TechniqueActivities {
             return true;
         } catch (TechniqueErrors.Rejected rejected) {
             return false;
+        } catch (RuntimeException unexpected) {
+            // 附属倍率压到最小转移单位以下、付款方自身出错等：AI 预检每 tick 都跑，只按付不起处理，
+            // 不冲进宿主的 AI tick；真正起手时同一错误照常走起手的拒绝流程。
+            return false;
         }
     }
 

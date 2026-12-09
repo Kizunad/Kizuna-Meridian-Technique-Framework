@@ -413,6 +413,9 @@ public final class TechniqueHeldItems {
             return Optional.of(select(rules, items, requiredWeapon, ammunition));
         } catch (TechniqueErrors.Rejected rejected) {
             return Optional.empty();
+        } catch (IllegalArgumentException unobserved) {
+            // 宿主没报弹药观察这类接线错误：预判当作没有可用手，真施放的 select 仍会抛出来。
+            return Optional.empty();
         }
     }
 

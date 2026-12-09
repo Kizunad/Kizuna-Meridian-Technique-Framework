@@ -24,12 +24,13 @@ public final class TechniqueWorldTargets {
     }
 
     static List<LivingEntity> candidates(LivingEntity actor, WeaponStrike strike, Predicate<LivingEntity> hostile) {
-        return candidates(actor, strike, hostile, actor.getYRot());
+        return candidates(actor, strike, hostile, null);
     }
 
     static List<LivingEntity> candidates(LivingEntity actor, WeaponStrike strike, Predicate<LivingEntity> hostile,
-                                         float facingYaw) {
-        // 先统一过滤可伤害对象，再按距离及 UUID 稳定排序；扇区朝向可由调用方冻结。
+                                         Float frozenYaw) {
+        // 先统一过滤可伤害对象，再按距离及 UUID 稳定排序；朝向冻结过的，单体射线和扇区都沿冻结的朝向。
+        float facingYaw = frozenYaw == null ? actor.getYRot() : frozenYaw;
         double distance = strike.getDistance().getValue();
         List<LivingEntity> nearby = actor.level().getEntitiesOfClass(LivingEntity.class,
                 actor.getBoundingBox().inflate(distance), target -> eligible(actor, target, hostile))
@@ -38,7 +39,7 @@ public final class TechniqueWorldTargets {
                         .thenComparing(LivingEntity::getStringUUID))
                 .toList();
         if (strike.getShape() == StrikeShape.SINGLE_TARGET) {
-            LivingEntity aimed = aimed(actor, nearby, distance);
+            LivingEntity aimed = aimed(actor, nearby, distance, frozenYaw);
             if (aimed != null) {
                 return List.of(aimed);
             }
@@ -58,10 +59,11 @@ public final class TechniqueWorldTargets {
         return !(target instanceof ArmorStand stand) || !stand.isMarker();
     }
 
-    private static LivingEntity aimed(LivingEntity actor, List<LivingEntity> nearby, double distance) {
+    private static LivingEntity aimed(LivingEntity actor, List<LivingEntity> nearby, double distance,
+                                      Float frozenYaw) {
         // 方块射线截断视线，避免击中墙后目标；实体碰撞取射线遇到的第一个。
         Vec3 start = actor.getEyePosition();
-        Vec3 limit = rayLimit(actor, distance);
+        Vec3 limit = rayLimit(actor, distance, frozenYaw);
         return nearby.stream()
                 .filter(target -> target.getBoundingBox().inflate(TARGET_MARGIN).clip(start, limit).isPresent())
                 .min(Comparator.comparingDouble(target -> target.getBoundingBox().inflate(TARGET_MARGIN)
@@ -83,12 +85,12 @@ public final class TechniqueWorldTargets {
     }
 
     static BiPredicate<LivingEntity, Vec3> dodgeRule(LivingEntity actor, WeaponStrike strike,
-                                                     Predicate<LivingEntity> hostile, float facingYaw,
+                                                     Predicate<LivingEntity> hostile, Float frozenYaw,
                                                      Optional<Pin> pin) {
         // 闪避按这一击选人的同一套规则判。钉击只打钉住的那一个人，而且他离钉住处不超过容许的漂移：
         // 扇区里其余的人站哪儿都不会被选上；钉住的人挪出漂移，这一剑刺空，正是这一式设计里的躲法。
         BiPredicate<LivingEntity, Vec3> geometry = (target, position) -> wouldStrike(actor, strike, hostile,
-                facingYaw, target, position);
+                frozenYaw, target, position);
         if (!strike.hasPinnedDrift()) {
             return geometry;
         }
@@ -108,7 +110,7 @@ public final class TechniqueWorldTargets {
     }
 
     static boolean wouldStrike(LivingEntity actor, WeaponStrike strike, Predicate<LivingEntity> hostile,
-                               float facingYaw, LivingEntity target, Vec3 position) {
+                               Float frozenYaw, LivingEntity target, Vec3 position) {
         // 目标若站在 position，这一击会不会选上他，与 candidates 同一套规则：
         // 先看挪过去的眼睛在不在视线里；单体击沿被方块截断的射线，谁更近谁先挨打；射线上没人才退回扇区。
         if (!eligibleAt(actor, target, hostile, position)) {
@@ -117,10 +119,10 @@ public final class TechniqueWorldTargets {
         if (strike.getShape() == StrikeShape.SINGLE_TARGET) {
             double distance = strike.getDistance().getValue();
             Vec3 start = actor.getEyePosition();
-            Vec3 limit = rayLimit(actor, distance);
+            Vec3 limit = rayLimit(actor, distance, frozenYaw);
             AABB moved = target.getBoundingBox().move(position.subtract(target.position())).inflate(TARGET_MARGIN);
             Optional<Double> targetHit = hitDistance(moved, start, limit);
-            Optional<Double> otherHit = nearestOtherHit(actor, hostile, target, distance);
+            Optional<Double> otherHit = nearestOtherHit(actor, hostile, target, distance, frozenYaw);
             if (targetHit.isPresent() && otherHit.isPresent()) {
                 return targetHit.get() <= otherHit.get();
             }
@@ -128,7 +130,7 @@ public final class TechniqueWorldTargets {
                 return targetHit.isPresent();
             }
         }
-        return inStrikeSector(actor, position, strike, facingYaw);
+        return inStrikeSector(actor, position, strike, frozenYaw == null ? actor.getYRot() : frozenYaw);
     }
 
     private static boolean eligibleAt(LivingEntity actor, LivingEntity target, Predicate<LivingEntity> hostile,
@@ -146,20 +148,22 @@ public final class TechniqueWorldTargets {
         return sight.getType() == HitResult.Type.MISS;
     }
 
-    private static Vec3 rayLimit(LivingEntity actor, double distance) {
-        // 单体击的视线射线在第一块挡路的方块处截断。
+    private static Vec3 rayLimit(LivingEntity actor, double distance, Float frozenYaw) {
+        // 单体击的视线射线在第一块挡路的方块处截断；朝向冻结过的沿冻结的水平朝向，俯仰仍取此刻。
         Vec3 start = actor.getEyePosition();
-        Vec3 end = start.add(actor.getViewVector(1).scale(distance));
+        Vec3 direction = frozenYaw == null ? actor.getViewVector(1)
+                : Vec3.directionFromRotation(actor.getXRot(), frozenYaw);
+        Vec3 end = start.add(direction.scale(distance));
         var block = actor.level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, actor));
         return block.getLocation();
     }
 
     private static Optional<Double> nearestOtherHit(LivingEntity actor, Predicate<LivingEntity> hostile,
-                                                    LivingEntity target, double distance) {
+                                                    LivingEntity target, double distance, Float frozenYaw) {
         // 射线上其他合法目标里离眼睛最近的交点；有人更近，这一击就先落在他身上。
         Vec3 start = actor.getEyePosition();
-        Vec3 limit = rayLimit(actor, distance);
+        Vec3 limit = rayLimit(actor, distance, frozenYaw);
         List<LivingEntity> others = actor.level().getEntitiesOfClass(LivingEntity.class,
                 actor.getBoundingBox().inflate(distance), other -> other != target && eligible(actor, other, hostile));
         Optional<Double> nearest = Optional.empty();

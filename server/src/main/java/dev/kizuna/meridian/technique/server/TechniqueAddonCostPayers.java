@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.technique.server;
 
+import dev.kizuna.meridian.core.QiAccounting;
 import dev.kizuna.meridian.core.BodySnapshot;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.QiCost;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
@@ -99,6 +100,9 @@ public final class TechniqueAddonCostPayers {
         if (!Double.isFinite(amount) || amount <= 0) {
             throw new IllegalArgumentException("调整后的起手真元费用必须为有限正数");
         }
+        // 倍率再小也至少收 Framework 的最小可流转单位：低于它就一份都挪不动，支付会把它报成「可付 0」，
+        // 玩家经脉里明明有真元。
+        amount = Math.max(amount, QiAccounting.MIN_TRANSFER_QI);
         var replacement = quantity.toBuilder().setValue(amount).build();
         return cost.toBuilder().setAmount(replacement).build();
     }

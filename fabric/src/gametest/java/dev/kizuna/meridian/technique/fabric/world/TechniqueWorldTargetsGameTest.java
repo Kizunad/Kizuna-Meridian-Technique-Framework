@@ -23,6 +23,7 @@ public final class TechniqueWorldTargetsGameTest {
     private static final double FALLBACK_ANGLE = 60;
     private static final double SECTOR_ANGLE = 180;
     private static final float FORWARD_YAW = 0;
+    private static final float TURNED_YAW = 90;
     private static final double BLOCKER_DISTANCE = 1.2;
     private static final double EVADER_ORIGIN_DISTANCE = 2.4;
     private static final double SIDESTEP_METERS = 3;
@@ -43,6 +44,22 @@ public final class TechniqueWorldTargetsGameTest {
         List<LivingEntity> selected = TechniqueWorldTargets.candidates(pair.actor(), strike,
                 entity -> entity == pair.target());
         context.assertTrue(selected.equals(List.of(pair.target())), "距离内的大实体碰撞盒被原点距离提前排除");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void singleTargetRayFollowsFrozenFacing(GameTestHelper context) {
+        // 朝向冻结在 +z 以后出击者转头看向别处，单体击仍沿冻结的朝向打中正前方的人。
+        Pair pair = entities(context);
+        pair.actor().setYRot(TURNED_YAW);
+        pair.actor().setYHeadRot(TURNED_YAW);
+        var strike = strike(StrikeShape.SINGLE_TARGET, FALLBACK_ANGLE);
+        List<LivingEntity> frozen = TechniqueWorldTargets.candidates(pair.actor(), strike,
+                entity -> entity == pair.target(), FORWARD_YAW);
+        context.assertTrue(frozen.equals(List.of(pair.target())), "单体击没有沿冻结朝向，按此刻视线挥空");
+        List<LivingEntity> live = TechniqueWorldTargets.candidates(pair.actor(), strike,
+                entity -> entity == pair.target());
+        context.assertTrue(live.isEmpty(), "没冻结朝向时应按此刻视线，转开后打不到");
         context.succeed();
     }
 

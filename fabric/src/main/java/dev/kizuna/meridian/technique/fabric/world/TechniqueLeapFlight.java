@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.LivingEntity;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LeapProfile;
 import java.util.function.Consumer;
@@ -27,6 +28,9 @@ public final class TechniqueLeapFlight {
     public int ticks;
     public boolean contacted;
     public LivingEntity preLandingContact;
+    /** 上一次 travel 走完时所在的世界和位置；第一次 travel 前为空。 */
+    public Level level;
+    public Vec3 lastPosition;
 
     public TechniqueLeapFlight(Start start) {
         // 落点高度只豁免本次设计落差，更深处的跌落仍保留伤害；起点与初速度供两端回执比对。

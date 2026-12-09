@@ -15,6 +15,7 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static dev.kizuna.meridian.technique.server.Fixtures.Shape;
 import static dev.kizuna.meridian.technique.server.Fixtures.WARMUP;
@@ -28,7 +29,6 @@ import static dev.kizuna.meridian.technique.server.Fixtures.withProgress;
 import static dev.kizuna.meridian.technique.server.HeldTechniqueFixtures.ENTITY;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /** 业务拒绝、部分交付和同步回调都不能遗失实体约束的清理责任。 */
@@ -114,11 +114,26 @@ public class TechniqueCleanupTest {
         fixture.service.cancelOnUnload(ENTITY);
         fixture.service.cancelOnUnload(ENTITY);
         assertEquals(2, attempts.stream().distinct().count());
-        assertThrows(IllegalStateException.class, fixture.service::shutdown);
         fixture.host.effectObserver = submission -> { /* 生命周期接线恢复后继续原清理。 */ };
         fixture.service.tick();
         assertCleaned(fixture);
         fixture.service.shutdown();
+    }
+
+    @Test
+    public void unloadOnlyQueuesEntitiesTheServiceRemembers() {
+        // 从没起过式、没被解析过的实体（掉落物、路过的生灵）卸载时不排队；起过式的照常记着，卸载清理后忘掉。
+        TechniqueDefinition definition = HeldTechniqueFixtures.movementDefinition();
+        MemoryHost host = new MemoryHost(withProgress(body(Shape.TENDRIL), progress(definition)));
+        TechniqueService service = HeldTechniqueFixtures.service(host, registry(definition));
+        assertFalse(service.tracks(UUID.randomUUID()));
+        assertFalse(service.tracks(ENTITY));
+        assertEquals(CastPhase.WARMUP, service.cast(ENTITY, request(host.current(), "tracked")).getPhase());
+        assertTrue(service.tracks(ENTITY));
+        service.noteUnload(ENTITY);
+        service.cancelAfterUnload(ENTITY);
+        service.tick();
+        assertFalse(service.tracks(ENTITY));
     }
 
     @Test

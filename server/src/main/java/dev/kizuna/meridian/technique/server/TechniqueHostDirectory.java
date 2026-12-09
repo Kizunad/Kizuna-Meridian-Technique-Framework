@@ -121,6 +121,11 @@ public final class TechniqueHostDirectory {
         return reply.response().getResultCase() == TechniqueHostResponse.ResultCase.BODY;
     }
 
+    /** 这个实体有没有记着的认领宿主。 */
+    public boolean routed(UUID entityUuid) {
+        return routes.containsKey(Objects.requireNonNull(entityUuid));
+    }
+
     /** 实体离开世界时作废它的路由；下次解析重新探测全部宿主。 */
     public void forget(UUID entityUuid) {
         // 没有记录时什么也不做。

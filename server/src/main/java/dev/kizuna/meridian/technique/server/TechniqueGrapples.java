@@ -93,14 +93,14 @@ public final class TechniqueGrapples {
     }
 
     public static Grapple scale(Grapple grapple, double tempo) {
-        // 施放放慢时擒得更久，一靠也相应推迟。
-        ThrowLean lean = grapple.getLean().toBuilder()
-                .setDelayMillis(TechniqueTempo.scale(grapple.getLean().getDelayMillis(), tempo))
-                .build();
-        return grapple.toBuilder()
-                .setDurationMillis(TechniqueTempo.scale(grapple.getDurationMillis(), tempo))
-                .setLean(lean)
-                .build();
+        // 施放放慢时擒得更久，一靠也相应推迟；没声明一靠的擒不能因为缩放多出一个空的一靠。
+        Grapple.Builder scaled = grapple.toBuilder()
+                .setDurationMillis(TechniqueTempo.scale(grapple.getDurationMillis(), tempo));
+        if (grapple.hasLean()) {
+            scaled.setLean(grapple.getLean().toBuilder()
+                    .setDelayMillis(TechniqueTempo.scale(grapple.getLean().getDelayMillis(), tempo)));
+        }
+        return scaled.build();
     }
 
     public static Throw scale(Throw toss, double tempo) {

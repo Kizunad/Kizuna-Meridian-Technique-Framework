@@ -148,6 +148,11 @@ final class TechniqueQiPayment {
                 break;
             }
         }
+        if (remaining > 0 && remaining < QiAccounting.MIN_TRANSFER_QI && !selected.isEmpty()) {
+            // 剩下的是 Framework 挪不动的零头（多半是浮点尾差，例如总额 0.1+0.2 而两处正好 0.1 和 0.2）：
+            // 和按余额分摊一样舍去，不为它拒绝。
+            remaining = 0;
+        }
         if (remaining != 0) {
             throw TechniqueErrors.rejected(shortage(cost),
                     shortageReason(cost, amount, amount - remaining, meridian, List.of(inventory)));

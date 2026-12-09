@@ -7,6 +7,7 @@ import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.AddonCost;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueBinding;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueCost;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
@@ -26,6 +27,7 @@ public final class TechniqueAddonCostTest {
     private static final double QI_TOLERANCE = 1e-9;
     private static final double DOUBLE_COST = 2;
     private static final double UNAFFORDABLE_COST = 100;
+    private static final double VANISHING_MULTIPLIER = 1e-20;
 
     @Test
     public void scaledQiAndGoldCommitTogetherOnce() {
@@ -100,6 +102,57 @@ public final class TechniqueAddonCostTest {
                 () -> TechniqueRegistry.loadSources(List.of(source), TechniqueAddonCostPayers.empty()));
 
         assertTrue(failure.getMessage(), failure.getMessage().contains("支付方未登记"));
+    }
+
+    @Test
+    public void aiPrecheckTreatsUnexpectedPayerErrorsAsUnaffordable() {
+        // AI 预检只问「付不付得起」：付款方倍率自己抛异常或给出非法值时按付不起处理，不能冲进宿主的 AI tick。
+        // 附属倍率把每份压到最小转移单位以下时，费用分配已按最小单位兜底，照常算付得起，也不抛。
+        TechniqueDefinition definition = addonDefinition();
+        BodySnapshot body = withGold(body(Shape.PAIRED), GOLD_BALANCE);
+        TechniqueBinding binding = bindingFor(body, definition);
+        assertTrue(TechniqueAvailability.affordable(body, definition, binding, payer(1e-12)));
+        TechniqueAddonCostPayers broken = new TechniqueAddonCostPayers();
+        broken.register(new TechniqueAddonCostPayer() {
+            @Override
+            public String key() {
+                // 与目录声明的费用键一致，才会被预检调用。
+                return PAYER_KEY;
+            }
+
+            @Override
+            public double qiMultiplier(BodySnapshot snapshot, TechniqueDefinition technique) {
+                // AI 预检只走真元倍率，不调 pay；模拟附属内部状态损坏。
+                throw new IllegalStateException("附属进度损坏");
+            }
+
+            @Override
+            public Payment pay(BodySnapshot snapshot, AddonCost cost) {
+                // 预检不会走到这里。
+                throw new AssertionError("AI 预检不应调用 pay");
+            }
+        });
+        assertFalse(TechniqueAvailability.affordable(body, definition, binding, broken));
+        // 倍率给出非法值（NaN）时，费用缩放抛参数异常，同样按付不起处理。
+        assertFalse(TechniqueAvailability.affordable(body, definition, binding, payer(Double.NaN)));
+    }
+
+    @Test
+    public void vanishingMultiplierStillCastsInsteadOfReportingNothingPayable() {
+        // 倍率把费用压到最小可流转单位以下时按最小单位收：经脉里有真元，不能被拒成「可付 0」。
+        var before = withGold(body(Shape.PAIRED), GOLD_BALANCE);
+        var host = new MemoryHost(before);
+        var casting = new TechniqueCasting(registry(addonDefinition(), payer(VANISHING_MULTIPLIER)));
+        var outcome = casting.cast(host, request(before, "vanishing_price"));
+        assertEquals(outcome.getReason(), TechniqueFailure.TECHNIQUE_FAILURE_UNSPECIFIED, outcome.getFailure());
+        assertEquals(1, host.activitySubmissions);
+    }
+
+    private static TechniqueBinding bindingFor(BodySnapshot body, TechniqueDefinition definition) {
+        // 预检前提是绑定已通过。
+        var outcome = TechniqueBinder.bind(body, definition);
+        assertTrue(outcome.getReason(), outcome.hasBinding());
+        return outcome.getBinding();
     }
 
     private static TechniqueDefinition addonDefinition() {

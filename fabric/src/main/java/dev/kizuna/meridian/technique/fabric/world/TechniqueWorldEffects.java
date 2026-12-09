@@ -144,7 +144,7 @@ public final class TechniqueWorldEffects {
         // 钉击只认钉住的那一个人挪出漂移算躲开，扇区里其余的人不参与闪避裁定。
         if (!strike.getReleaseBoundArm() && !strike.getCutBoundArm()) {
             TechniqueDodges.resolve(actor, effect, hostile, TechniqueWorldTargets.dodgeRule(actor, strike, hostile,
-                    frozenFacing(hits), pinOf(hits)), candidates);
+                    hits.facing, pinOf(hits)), candidates);
         }
         var scope = new TechniqueStrikeScope.Strike(effect, data.stack(), struck, data.source());
         Runnable hitWork = () -> hitTargets(candidates, selected, hits, data, effect);
@@ -173,18 +173,9 @@ public final class TechniqueWorldEffects {
         return facing;
     }
 
-    private float frozenFacing(CastHits hits) {
-        // 本次施放钉过目标或走过定距短移的，沿当时冻结的朝向；否则取此刻朝向。
-        if (hits.facing != null) {
-            return hits.facing;
-        }
-        return actor.getYRot();
-    }
-
     private List<LivingEntity> facingCandidates(WeaponStrike strike, CastHits hits) {
         // 本次施放钉过目标或走过定距短移的，扇区沿当时冻结的朝向；查钉的一击只留下原目标。
-        float facing = frozenFacing(hits);
-        List<LivingEntity> inSector = TechniqueWorldTargets.candidates(actor, strike, hostile, facing);
+        List<LivingEntity> inSector = TechniqueWorldTargets.candidates(actor, strike, hostile, hits.facing);
         if (!strike.hasPinnedDrift()) {
             return inSector;
         }
@@ -272,7 +263,8 @@ public final class TechniqueWorldEffects {
     private void releaseSplash(EffectIntent effect, InteractionHand hand, StrikeData data, CastHits hits) {
         // 热兵绑定和整叠消耗在同一次宿主效果回执内提交；挥空也结束流金。
         WeaponStrike strike = data.strike();
-        List<LivingEntity> candidates = TechniqueWorldTargets.candidates(actor, strike, hostile);
+        // 泼金也是此后的一击：钉过目标或走过定距短移的，沿当时冻结的朝向。
+        List<LivingEntity> candidates = TechniqueWorldTargets.candidates(actor, strike, hostile, hits.facing);
         List<String> selected = selectTargets(strike, hits, candidates);
         var heat = ((TechniqueWeaponHeat.Access) actor).meridian$weaponHeat();
         var rules = effect.getWeaponStrike().getHeldItemRules();

@@ -123,6 +123,17 @@ public final class TechniqueGrappleTest {
         assertEquals(DOWN_IMMUNITY, slowThrow.getDownImmunityMillis());
     }
 
+    @Test
+    public void scalingAGrappleWithoutALeanDoesNotInventOne() {
+        // 没声明一靠的擒，按任何速度缩放后仍然没有一靠，常速也一样。
+        Grapple bare = grapple().toBuilder().clearLean().build();
+        for (double tempo : new double[]{SLOW, 1, 2}) {
+            Grapple scaled = TechniqueGrapples.scale(bare, tempo);
+            assertFalse("速度 " + tempo + " 时凭空多出一靠", scaled.hasLean());
+            assertEquals(TechniqueTempo.scale(HOLD_MILLIS, tempo), scaled.getDurationMillis());
+        }
+    }
+
     private static EffectIntent only(List<EffectIntent> effects) {
         // 该时刻只该有一个世界意图。
         assertEquals(1, effects.size());

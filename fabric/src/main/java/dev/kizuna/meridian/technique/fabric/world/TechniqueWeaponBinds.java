@@ -187,6 +187,11 @@ public final class TechniqueWeaponBinds {
         return locked(entity, hand) && weapon(entity.getItemInHand(hand));
     }
 
+    /** 只查索引、不复核也不清：给卸载回调用，那里不能摘效果。 */
+    public static boolean linked(LivingEntity entity) {
+        return links.containsKey(entity);
+    }
+
     public static boolean participates(LivingEntity entity) {
         // 高频移动包先查看小表，普通移动不需要额外的向量运算。
         return current(entity) != null;

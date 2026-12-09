@@ -41,6 +41,10 @@ public final class TechniqueStage7Test {
         HeldItems noAmmo = ready.toBuilder().setCanFindAmmunition(false /* canFindAmmunition */).build();
         assertFailure(noAmmo, bow, TechniqueFailure.AMMUNITION_REQUIRED);
         assertTrue(TechniqueHeldItems.find(rules, noAmmo, bow).isEmpty());
+        // 宿主漏报弹药观察是接线错误：真施放照样报出来，AI 预判只当没有可用手，不能冲进宿主的 AI tick。
+        HeldItems unobserved = ready.toBuilder().clearCanFindAmmunition().build();
+        assertThrows(IllegalArgumentException.class, () -> TechniqueHeldItems.select(rules, unobserved, bow));
+        assertTrue(TechniqueHeldItems.find(rules, unobserved, bow).isEmpty());
     }
 
     @Test

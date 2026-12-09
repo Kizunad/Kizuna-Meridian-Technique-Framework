@@ -63,6 +63,8 @@ public class TechniqueQiPaymentTest {
     private static final double BALANCE_COST = 8;
     private static final double RICH_SHARE = 6;
     private static final double POOR_SHARE = 2;
+    private static final double TAIL_FIRE = 0.1;
+    private static final double TAIL_WATER = 0.2;
 
     @Test
     public void flexiblePaymentUsesMixedAttributesAndPhasesAndPreservesReleasedInventory() {
@@ -364,4 +366,18 @@ public class TechniqueQiPaymentTest {
         assertEquals(0, host.activitySubmissions);
         assertTrue(host.store.environmentQi().entries().isEmpty());
     }
+
+    @Test
+    public void floatingTailBelowTransferUnitDoesNotRejectExactPayment() {
+        // 总额是浮点累加出来的 0.1+0.2，库存正好 0.1 火、0.2 水：扣完两处只剩 1e-17 级的尾差，
+        // Framework 挪不动它，按余额分摊的做法舍去，不能因此拒付。
+        double amount = TAIL_FIRE + TAIL_WATER;
+        QiInventory inventory = new QiInventory(List.of(
+                new Qi(Qi.QiAttribute.FIRE, TAIL_FIRE, GAS_DENSITY),
+                new Qi(Qi.QiAttribute.WATER, TAIL_WATER, GAS_DENSITY)));
+        QiInventory debit = TechniqueQiPayment.select(inventory, flexible(QiPhase.GAS, amount), amount,
+                new TechniqueQiPayment.Payer("", false));
+        assertEquals(amount, debit.totalQi(), TOLERANCE);
+    }
+
 }

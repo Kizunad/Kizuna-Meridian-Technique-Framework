@@ -10,10 +10,17 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** 有界 Protobuf 请求只携带按键意图，客户端不能指定落点或速度。 */
 public final class TechniqueLeapNetworking {
     private static final int MAX_PACKET_BYTES = 1024;
+    /** 体力不够被拒后这么多个 tick 内不再重走付费，直接按普通跳回复。 */
+    static final int REJECT_COOLDOWN_TICKS = 10;
+    /** 弱引用键：玩家下线或重生换了实体对象后自动释放。只在服务端主线程读写。 */
+    private static final Map<ServerPlayer, Long> LAST_REQUEST_TICK = new WeakHashMap<>();
+    private static final Map<ServerPlayer, Long> REJECTED_UNTIL = new WeakHashMap<>();
     public static final ProtobufChannel CHANNEL =
             new ProtobufChannel(Identifier.fromNamespaceAndPath("meridian_technique", "leap"), MAX_PACKET_BYTES);
 
@@ -43,8 +50,26 @@ public final class TechniqueLeapNetworking {
                 return;
             }
             // 26.2 的收包回调已经在服务端主线程上，直接决策。
-            request(context.player());
+            if (admit(context.player())) {
+                request(context.player());
+            }
         });
+    }
+
+    static boolean admit(ServerPlayer player) {
+        // 每名玩家每 tick 最多处理一个请求包，多发的直接丢；体力被拒后的冷却期内也丢，不再重走付费和活动提交。
+        long now = player.level().getGameTime();
+        Long rejectedUntil = REJECTED_UNTIL.get(player);
+        if (rejectedUntil != null && now < rejectedUntil) {
+            return false;
+        }
+        Long last = LAST_REQUEST_TICK.put(player, now);
+        return last == null || last != now;
+    }
+
+    static void noteRejected(ServerPlayer player) {
+        // 体力不够被拒后短冷却；冷却内客户端仍按普通跳自己落地。
+        REJECTED_UNTIL.put(player, player.level().getGameTime() + REJECT_COOLDOWN_TICKS);
     }
 
     private static void request(ServerPlayer player) {
@@ -63,7 +88,8 @@ public final class TechniqueLeapNetworking {
             var access = (TechniqueLeapAccess) player;
             TechniqueLeapFlight flight = access.meridian$getLeap();
             if (flight != null) {
-                send(player, LeapMotion.Action.START, flight);
+                // 观察者起跳时已经收到过 START；重发只是补给本人迟到的预测。
+                sendTo(player, message(player, LeapMotion.Action.START, flight));
             } else if (early(player)) {
                 access.meridian$markLeapPending();
             } else {
@@ -75,7 +101,7 @@ public final class TechniqueLeapNetworking {
     private static boolean early(ServerPlayer player) {
         // 客户端世界时间在服务端变慢时会超前；站在地上只差落地间隔的请求挂起到时刻，不回拉预测。
         long readyTick = ((TechniqueLeapAccess) player).meridian$getLeapReadyTick();
-        return player.onGround() && player.level().getGameTime() < readyTick;
+        return TechniqueLeaps.grounded(player) && player.level().getGameTime() < readyTick;
     }
 
     private static void resume(ServerPlayer player) {
@@ -107,6 +133,18 @@ public final class TechniqueLeapNetworking {
 
     public static void send(LivingEntity actor, LeapMotion.Action action, TechniqueLeapFlight flight) {
         // 起点、速度和可起跳时刻来自当前服务端实体，观察者和本人收到同一权威结果。
+        var message = message(actor, action, flight);
+        var recipients = new HashSet<>(PlayerLookup.tracking(actor));
+        if (actor instanceof ServerPlayer player) {
+            recipients.add(player);
+        }
+        for (ServerPlayer player : recipients) {
+            sendTo(player, message);
+        }
+    }
+
+    private static LeapMotion message(LivingEntity actor, LeapMotion.Action action, TechniqueLeapFlight flight) {
+        // 当前服务端实体的权威飞行快照。
         var position = actor.position();
         var velocity = actor.getDeltaMovement();
         var message = LeapMotion.newBuilder()
@@ -122,13 +160,7 @@ public final class TechniqueLeapNetworking {
                 .setLandingY(flight.landingY)
                 .setReadyTick(((TechniqueLeapAccess) actor).meridian$getLeapReadyTick())
                 .build();
-        var recipients = new HashSet<>(PlayerLookup.tracking(actor));
-        if (actor instanceof ServerPlayer player) {
-            recipients.add(player);
-        }
-        for (ServerPlayer player : recipients) {
-            sendTo(player, message);
-        }
+        return message;
     }
 
     private static void sendTo(ServerPlayer player, LeapMotion message) {

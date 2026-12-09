@@ -105,6 +105,19 @@ public final class TechniqueHitFeelGameTest {
         context.succeed();
     }
 
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void attackerPlayerReceivesOwnHitFeel(GameTestHelper context) {
+        // 客户端按「打出」给出手者镜头，所以出手的玩家自己必须在收件人里，不靠它恰好在跟踪目标。
+        var level = context.getLevel();
+        var target = context.spawn(EntityTypes.HUSK, 1, 1, 1);
+        target.setNoAi(true /* aiDisabled */);
+        ServerPlayer attacker = TestPlayers.detached(level, "hit_feel_self");
+        TestPlayers.logIn(attacker, new RecordingConnection(List.of(TechniqueHitFeel.CHANNEL.type().id())));
+        context.assertTrue(TechniqueHitFeel.recipients(target, attacker).contains(attacker),
+                "出手的玩家收不到自己的打中提示");
+        context.succeed();
+    }
+
     private static void strike(LivingEntity target, DamageSource source, float amount) {
         // 连着打几下：每下之前清掉受击后的无敌时间。
         target.invulnerableTime = 0;

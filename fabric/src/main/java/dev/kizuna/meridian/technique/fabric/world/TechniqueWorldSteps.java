@@ -20,6 +20,11 @@ public final class TechniqueWorldSteps {
     public static double reach(LivingEntity entity, Vec3 direction, double maximum) {
         // 每一段都要求身体放得下、脚下半格多之内有碰撞面；第一处不满足就停在上一段。
         Vec3 heading = direction.multiply(1, 0, 1).normalize();
+        if (heading.lengthSqr() == 0) {
+            // 方向没有水平分量（正上正下）：原版 normalize 给零向量，逐段试探会一直原地「站得住」，
+            // 量出满距离却给零速度，人不动也不算受阻。这里直接当作一步也走不了。
+            return 0;
+        }
         AABB body = entity.getBoundingBox();
         int probes = (int) Math.ceil(maximum / PROBE);
         double reached = 0;

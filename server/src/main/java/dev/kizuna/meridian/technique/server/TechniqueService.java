@@ -60,6 +60,8 @@ public final class TechniqueService {
     private static final long NOT_STAGGERED_MILLIS = Long.MIN_VALUE;
     private static final long MAX_STAGGER_MILLIS = 60_000;
     private static final int MAX_BLOCKED_ATTACK_SUBMISSIONS = 3;
+    /** 收势最多重试这么多个 tick（约 10 秒），之后强制收尾，残留由 recoverOnLoad 清理。 */
+    static final int MAX_TERMINATION_ATTEMPTS = 200;
     private static final String PRACTICE_PREFIX = "technique_practice_";
     private static final String PRACTICE_LEVEL_PREFIX = "technique_practice_level_";
     private static final int MAX_PENDING_PRACTICE = 1024;
@@ -81,6 +83,7 @@ public final class TechniqueService {
     private final List<Consumer<SoundDue>> soundListeners = new ArrayList<>();
     private final List<Consumer<StrikeReport>> strikeListeners = new ArrayList<>();
     private final List<TechniquePractice.Observation> pendingPractice = new ArrayList<>();
+    private static final System.Logger LOG = System.getLogger(TechniqueService.class.getName());
     private TechniqueEffectHandler effectHandler;
     private final List<BiPredicate<UUID, CastRequest>> castGuards = new ArrayList<>();
     private final List<BiFunction<UUID, CastRequest, Optional<String>>> castChecks = new ArrayList<>();
@@ -604,7 +607,11 @@ public final class TechniqueService {
         for (UUID entityUuid : List.copyOf(sessions.keySet())) {
             Session session = sessions.get(entityUuid);
             if (session != null) {
-                advance(entityUuid, session);
+                try {
+                    advance(entityUuid, session);
+                } catch (RuntimeException exception) {
+                    containFault(entityUuid, session, exception);
+                }
             }
         }
         for (StaggerKey key : List.copyOf(staggerEnds.keySet())) {
@@ -1312,6 +1319,24 @@ public final class TechniqueService {
         return outcome;
     }
 
+    /**
+     * 服务是否还记得这个实体：有会话、有宿主路由、有没清完的生命周期清理或僵直。都没有时卸载不用排队：
+     * 身体事实只经解析过的宿主写入，没解析过就没有要清的，上次存档留下的由 recoverOnLoad 收。
+     */
+    public boolean tracks(UUID entityUuid) {
+        Objects.requireNonNull(entityUuid);
+        if (sessions.containsKey(entityUuid) || lifecycleCleanups.containsKey(entityUuid)
+                || hosts.routed(entityUuid)) {
+            return true;
+        }
+        for (StaggerKey key : staggerEnds.keySet()) {
+            if (key.entityUuid().equals(entityUuid)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public void noteUnload(UUID entityUuid) {
         // 卸载回调里只读会话表、不碰宿主：记下这一刻的会话，同一 tick 重复卸载以第一次为准。
         if (!sessionsAtUnload.containsKey(Objects.requireNonNull(entityUuid))) {
@@ -1468,16 +1493,35 @@ public final class TechniqueService {
     }
 
     public void shutdown() {
-        // 服务器停止前逐个取消仍在运行的施放。
-        // 这样下一次装载不会把旧动作当作新世界事实。
+        // 服务器停止前逐个取消仍在运行的施放，这样下一次装载不会把旧动作当作新世界事实。
+        // 停服不能抛异常：原版遇到停服回调的异常会跳过后面的存盘。
         for (UUID entityUuid : List.copyOf(sessions.keySet())) {
-            cancelOnUnload(entityUuid);
+            try {
+                cancelOnUnload(entityUuid);
+            } catch (RuntimeException exception) {
+                LOG.log(System.Logger.Level.ERROR, "停服时取消功法施放出错：" + entityUuid, exception);
+            }
+        }
+        // 清理被宿主拒绝的会话不再等：宿主马上撤销访问，结束通知照发，
+        // 身体里遗留的施放和表现由宿主下次装载时经 recoverOnLoad 清理（与 cancelAfterUnload 宿主已离场时相同）。
+        for (Map.Entry<UUID, Session> entry : List.copyOf(sessions.entrySet())) {
+            Session session = entry.getValue();
+            if (session.endReason == null) {
+                session.endReason = TechniqueCastEndReason.UNLOADED;
+            }
+            if (session.terminationOutcome == null) {
+                session.terminationOutcome = cancellationOutcome(session.castId);
+            }
+            LOG.log(System.Logger.Level.WARNING, "停服时功法施放 " + session.castId + " 清理未完成，留给下次装载恢复");
+            try {
+                finishSession(entry.getKey(), session);
+            } catch (RuntimeException exception) {
+                LOG.log(System.Logger.Level.ERROR, "停服时发送功法结束通知出错：" + entry.getKey(), exception);
+                sessions.remove(entry.getKey(), session);
+            }
         }
         staggerEnds.clear();
         sessionsAtUnload.clear();
-        if (!sessions.isEmpty()) {
-            throw new IllegalStateException("功法清理尚未完成，宿主不能提前撤销访问");
-        }
     }
 
     private Session register(UUID entityUuid, TechniqueHost host) {
@@ -1576,6 +1620,29 @@ public final class TechniqueService {
             // 即使业务进度损坏，已经开始的表现与移动锁仍有清理责任。
             beginTermination(entityUuid, session, TechniqueCastEndReason.FAILED,
                     invalidStateOutcome(session.castId));
+        }
+    }
+
+    private void containFault(UUID entityUuid, Session session, RuntimeException exception) {
+        // 宿主或附属抛出意外异常时只让这一式失败，不冒出服务 tick 拖垮整个服务器。
+        // 收势里再出错就保留 terminating，下一 tick 由 advanceOnce 接着重试清理。
+        if (!session.faultLogged) {
+            session.faultLogged = true;
+            LOG.log(System.Logger.Level.ERROR, "功法施放 " + session.castId + " 推进时出错，按失败结束", exception);
+        }
+        if (sessions.get(entityUuid) != session) {
+            return;
+        }
+        if (session.terminating) {
+            session.terminationAttempts++;
+            giveUpTerminationIfStuck(entityUuid, session);
+            return;
+        }
+        try {
+            beginTermination(entityUuid, session, TechniqueCastEndReason.FAILED,
+                    invalidStateOutcome(session.castId));
+        } catch (RuntimeException again) {
+            // 清理本身也出错：会话已标记收势，留给下一 tick 重试。
         }
     }
 
@@ -1710,7 +1777,8 @@ public final class TechniqueService {
     }
 
     private void terminate(UUID entityUuid, Session session) {
-        // 不论拒绝码是否可重试，都保留取消及外部清理，直到收到真实成功回执。
+        // 不论拒绝码是否可重试，都保留取消及外部清理，直到收到真实成功回执；超过重试上限后强制收尾。
+        session.terminationAttempts++;
         stopBody(session);
         for (EffectIntent effect : List.copyOf(session.cleanup.values())) {
             try {
@@ -1727,6 +1795,21 @@ public final class TechniqueService {
                 finishSession(entityUuid, session);
             }
         }
+        giveUpTerminationIfStuck(entityUuid, session);
+    }
+
+    private void giveUpTerminationIfStuck(UUID entityUuid, Session session) {
+        // stopBody 一直失败或某个清理效果被永久拒绝时，会话不能永远挡住这个实体的起式。
+        // 超过上限按 cancelAfterUnload 宿主已离场的办法收尾：结束通知照发，身体残留交给 recoverOnLoad。
+        if (sessions.get(entityUuid) != session || session.terminationAttempts < MAX_TERMINATION_ATTEMPTS) {
+            return;
+        }
+        LOG.log(System.Logger.Level.WARNING, "功法施放 " + session.castId + " 收势重试 "
+                + session.terminationAttempts + " 次仍未完成，强制结束；残留清理 " + session.cleanup.keySet());
+        if (session.terminationOutcome == null) {
+            session.terminationOutcome = cancellationOutcome(session.castId);
+        }
+        finishSession(entityUuid, session);
     }
 
     private void stopBody(Session session) {
@@ -1798,7 +1881,14 @@ public final class TechniqueService {
             return EffectHandling.rejected("没有注册该效果的附属处理器");
         }
         TechniqueEffectEvent event = new TechniqueEffectEvent(entityUuid, effect, heldItems);
-        EffectHandling result = effectHandler.handle(event);
+        EffectHandling result;
+        try {
+            result = effectHandler.handle(event);
+        } catch (RuntimeException exception) {
+            // 附属处理器的异常按效果被拒处理，只结束这一式。
+            LOG.log(System.Logger.Level.ERROR, "附属效果处理器出错，拒绝该效果", exception);
+            return EffectHandling.rejected("附属效果处理器出错：" + exception.getClass().getSimpleName());
+        }
         if (result.status() == EffectHandling.Status.NOT_APPLICABLE) {
             return EffectHandling.rejected("没有接受该效果的附属处理器");
         }
@@ -2337,6 +2427,10 @@ public final class TechniqueService {
         private CastOutcome terminationOutcome;
         private TechniqueCastEndReason endReason;
         private boolean endPublished;
+        /** 意外异常只记一次日志，收势重试时不刷屏。 */
+        private boolean faultLogged;
+        /** 已重试收势的 tick 数，到 MAX_TERMINATION_ATTEMPTS 强制收尾。 */
+        private int terminationAttempts;
         private boolean initialResponseDelivered;
 
         private Session(TechniqueHost host, long previousMillis, String castId, List<EffectIntent> cleanup) {

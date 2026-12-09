@@ -16,6 +16,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import java.util.HashSet;
+import java.util.Set;
 
 /**
  * 打中时给客户端的表现提示：谁打中了谁、打在哪、多重。
@@ -137,14 +138,22 @@ public final class TechniqueHitFeel {
                 .setBlockedSource(blockedSource)
                 .setFeel(feel)
                 .build();
+        for (ServerPlayer player : recipients(target, attacker)) {
+            ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));
+        }
+    }
+
+    static Set<ServerPlayer> recipients(LivingEntity target, LivingEntity attacker) {
+        // 看得见两边的人，加上挨打的和出手的本人：客户端按「打出」和「挨上」分别给镜头，出手者自己也要收到。
         var recipients = new HashSet<>(PlayerLookup.tracking(target));
         recipients.addAll(PlayerLookup.tracking(attacker));
         if (target instanceof ServerPlayer player) {
             recipients.add(player);
         }
-        for (ServerPlayer player : recipients) {
-            ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));
+        if (attacker instanceof ServerPlayer player) {
+            recipients.add(player);
         }
+        return recipients;
     }
 
     private static FeelHint feel(DamageSource source) {

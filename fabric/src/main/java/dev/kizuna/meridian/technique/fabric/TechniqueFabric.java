@@ -5,6 +5,7 @@ import dev.kizuna.meridian.fabric.MeridianCommands;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssistNetworking;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeapNetworking;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueCastStatusSync;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDodges;
@@ -53,9 +54,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -117,6 +120,11 @@ public final class TechniqueFabric implements ModInitializer {
     private TechniqueCatalogPlan catalogs;
     /** 卸载回调登记、等服务器 tick 末尾统一取消的实体，按登记先后处理。 */
     private final Set<UUID> pendingUnloads = new LinkedHashSet<>();
+    /**
+     * 卸载时还在跃步或牵制中的生灵：轨迹和牵制同样留到 tick 末尾再收，不在区块更新当中调回调、摘效果。
+     * 区块卸载只把实体标成已移除、不走 remove()，不在这里收的话牵制表会一直攥着两端到停服。
+     */
+    private final List<LivingEntity> pendingWorldReleases = new ArrayList<>();
 
     public static TechniqueService service() {
         // 宿主和界面只在服务端主线程访问当前服务器服务，未启动时明确拒绝。
@@ -171,6 +179,8 @@ public final class TechniqueFabric implements ModInitializer {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> disconnect(handler.player));
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> unload(entity));
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
+            // 死亡当场结束跃步，等它的 AI 和招式回调拿到 CANCELLED，不靠后续 travel 再发现。
+            TechniqueLeaps.cancel(entity);
             if (service != null) {
                 service.cancelOnDeath(entity.getUUID());
             }
@@ -239,15 +249,23 @@ public final class TechniqueFabric implements ModInitializer {
     private void stop() {
         // 服务器销毁世界前取消活动，宿主可在仍有权限时写回清理活动。
         pendingUnloads.clear();
+        pendingWorldReleases.clear();
         if (service != null) {
-            TechniqueTissueEffects.suspendAll();
-            service.shutdown();
-            service = null;
+            // 这里抛异常会让原版跳过后面的存盘，所以只记日志。
+            try {
+                TechniqueTissueEffects.suspendAll();
+                service.shutdown();
+            } catch (RuntimeException exception) {
+                LOG.error("停服时功法清理出错，继续停服", exception);
+            } finally {
+                service = null;
+            }
         }
     }
 
     private void tick(MinecraftServer server) {
         // TechniqueService 内部按已登记施放推进，不按毫秒创建定时任务；推进完再替玩家重试记着的按键。
+        releaseUnloaded();
         if (service != null) {
             cancelUnloaded();
             service.tick();
@@ -269,9 +287,27 @@ public final class TechniqueFabric implements ModInitializer {
         // 区块卸载的回调发在原版 DistanceManager.runAllUpdates 当中：这时向宿主重新 inspect 会读方块、
         // 同步载区块，嵌套更新清空外层集合，服务器崩溃（生人 0c6abc0 那一次）。回调里只登记，
         // 取消挪到本 tick 末尾、推进施放之前统一做，宿主事实在那时才可靠。
-        if (service != null) {
-            service.noteUnload(entity.getUUID());
-            pendingUnloads.add(entity.getUUID());
+        // 掉落物、箭这类不是生灵，不会有施放、路由或身体事实，直接略过；生灵也只在服务记得它时才排队，
+        // 免得每卸一个实体，下一 tick 就向全部宿主探测一遍。
+        if (!(entity instanceof LivingEntity living)) {
+            return;
+        }
+        if (TechniqueLeaps.leaping(living) || TechniqueWeaponBinds.linked(living)) {
+            pendingWorldReleases.add(living);
+        }
+        if (service != null && service.tracks(living.getUUID())) {
+            service.noteUnload(living.getUUID());
+            pendingUnloads.add(living.getUUID());
+        }
+    }
+
+    private void releaseUnloaded() {
+        // 卸载的实体不再 travel、不再 tick：轨迹不收，等它落地的回调永远不来；牵制不解，另一端一直被拴着。
+        List<LivingEntity> unloaded = List.copyOf(pendingWorldReleases);
+        pendingWorldReleases.clear();
+        for (LivingEntity actor : unloaded) {
+            TechniqueLeaps.cancel(actor);
+            TechniqueWeaponBinds.clear(actor);
         }
     }
 

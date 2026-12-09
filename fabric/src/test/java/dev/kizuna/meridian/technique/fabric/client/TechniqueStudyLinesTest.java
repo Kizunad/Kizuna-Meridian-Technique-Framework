@@ -33,7 +33,7 @@ public final class TechniqueStudyLinesTest {
     @Test
     public void bannerLeavesTheVanillaToastColumn() {
         // 横幅即使内容很宽，也必须在原版 toast 列左侧结束。
-        int right = TechniqueStudyToast.bannerRight(SCREEN_WIDTH, CONTENT_WIDTH);
+        int right = ScreenBanner.bannerRight(SCREEN_WIDTH, CONTENT_WIDTH);
         assertTrue(right <= SCREEN_WIDTH - TOAST_CLEARANCE);
     }
 }

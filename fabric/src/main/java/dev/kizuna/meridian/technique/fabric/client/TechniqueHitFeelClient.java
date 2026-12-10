@@ -59,6 +59,7 @@ public final class TechniqueHitFeelClient {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level != null && !client.isPaused()) {
                 TechniqueImpactFeel.tick();
+                TechniquePartFlash.tick();
             }
         });
         ClientPlayNetworking.registerGlobalReceiver(TechniqueHitFeel.CHANNEL.type(), (payload, context) -> {
@@ -68,6 +69,7 @@ public final class TechniqueHitFeelClient {
                     TechniqueImpactFeel.hit(hit, settings);
                 }
                 show(hit);
+                flash(hit);
                 playSpecialSound(hit);
             } catch (InvalidProtocolBufferException invalid) {
                 throw new IllegalArgumentException("打击提示消息非法", invalid);
@@ -110,6 +112,13 @@ public final class TechniqueHitFeelClient {
                     hit.getDirectionX() * forward - hit.getDirectionZ() * side,
                     UP_SPEED + random.nextDouble() * UP_JITTER,
                     hit.getDirectionZ() * forward + hit.getDirectionX() * side);
+        }
+    }
+
+    private static void flash(HitFeel hit) {
+        // 部位闪跟打中粒子同一个开关，也只给看得见这场打斗的人。
+        if (settings != null && settings.hitParticles() && FightVfxClient.shows(hit.getAttackerEntityId())) {
+            TechniquePartFlash.hit(hit);
         }
     }
 

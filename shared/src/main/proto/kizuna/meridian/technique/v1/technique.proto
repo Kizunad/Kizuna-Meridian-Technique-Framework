@@ -531,6 +531,8 @@ message HitFeel {
   bool blocked = 9; // 这一击被盾或守式完全接住；不产生伤害粒子。
   BlockedAttackSource blocked_source = 10;
   FeelHint feel = 11;
+  // 这一击按落点结算到的部位组（head、torso、arms、legs）；没走落点为空。客户端据此在那一组上闪一下。
+  string part_group = 12;
 }
 // 打得多重：按这一下掉的血占目标血量上限的比例分档，打死算最重一档。
 enum HitTier {
@@ -661,6 +663,17 @@ message LimbStrike {
   optional bool disarm = 21; // true：打中以后卸掉对方主手拿的东西
   repeated TargetStatus target_statuses = 22; // 命中挂状态，最多 4 条，同一状态只能一条；不改变走哪条伤害路
   CasterCost caster_cost = 23; // 出招代价：到位刻给施放者自己挂缠身伤势
+  // 24–27 号留给四类结算。
+  Placement placement = 24; // 落点；和点名部位（17、18 号）不能同时写
+}
+// 落点：施放者出手那一刻的视线和「看向目标躯干中心的那条线」比，往下超过门槛用 low，往上超过门槛用 high，
+// 否则用 main。门槛在功法库配置里（config/meridian-technique-placement.toml），不写在式上。
+// 组名是伤害附属 anatomies 的部位组（人形是 head、torso、arms、legs）；目标倒地时 head、arms 落到 torso。
+// 选出组以后，组里具体哪个部位照伤害附属的规则选；目标身上没有这一组时退回普通的攻击者偏好。
+message Placement {
+  string main = 1; // 必填
+  string low = 2; // 缺省 = main
+  string high = 3; // 缺省 = main
 }
 // 透劲：这一下透进器官的份额，和只对这一下生效的局部护甲倍数；两项都要写。
 message Penetration {
@@ -714,6 +727,8 @@ message WeaponStrike {
   optional Quantity pinned_drift = 29;
   repeated TargetStatus target_statuses = 30; // 命中挂状态，最多 4 条，同一状态只能一条
   CasterCost caster_cost = 31; // 出招代价：挥出那一刻给施放者自己挂缠身伤势
+  // 32–35 号留给四类结算。
+  Placement placement = 32; // 落点：出手那一刻的俯仰决定落在哪个部位组；不写照伤害类型和攻击者偏好
 }
 message WeaponBind {
   StatusBenefit caster = 1;

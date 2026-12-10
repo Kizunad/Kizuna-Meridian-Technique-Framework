@@ -879,3 +879,23 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 `WeaponStrike.caster_cost=31` 与 `LimbStrike.caster_cost=23`（`CasterCost`）是一式到位那一刻给施放者自己挂的缠身伤势，打没打中都算，起手被打断没到位的不算；同一次施放（`cast_id`）只付一次，多段的式也只算一次。`statuses` 一到四条，只能引用分路的缠身伤势，必须写 `route`，不写 `strength`、`chance`、`duration_millis`、`spares_mortals`：每条固定一档，身体加成按 1 算，不随招缩放。那一路满档后不再加档，但静养从这一刻重新计时。挂上后在施放者处播这个状态的命中表现；施放者是玩家时发动作栏提示：升到第 n 档发 `<message_key>.<n>`，已满档发 `<message_key>.capped`，同一人 30 秒内最多发一次。语言键由出书的内容包提供。
 
 兵器式由 `TechniqueWorldEffects.strike` 在挥手后、选目标前调；肢击由宿主（人体附属 `HumanLimbStrikes.strike`）在挥手后调 `TechniqueAfflictions.backlash`。
+
+## 落点（四类结算之一）
+
+- 目录：`WeaponStrike.placement`（32 号）、`LimbStrike.placement`（24 号），消息 `Placement{main, low, high}`。组名是伤害附属
+  `anatomies` 的部位组，人形为 `head`、`torso`、`arms`、`legs`。`main` 必填，`low`、`high` 缺省等于 `main`。
+  肢击的落点不能和点名部位（`fixed_part_id`、`armed_forearm`）同时写；只写落点不走直接伤害路。
+- 结算：出手那一刻，施放者视线和「眼睛看向目标躯干中心」那条线比，往下超过 `low_degrees` 用 `low`，往上超过
+  `high_degrees` 用 `high`，否则用 `main`。目标正处在 `DOWN` 硬直（倒地）时，`head`、`arms` 落到 `torso`。
+  躯干中心取目标碰撞箱高度乘 `torso_height_ratio`，蹲下、骑乘、身高不同都随碰撞箱变。NPC 走同一个函数，没有玩家专用通道。
+- 配置 `config/meridian-technique-placement.toml`：`low_degrees`（默认 20）、`high_degrees`（默认 15）、
+  `torso_height_ratio`（默认 0.6）。门槛在 (0, 90) 度，比例在 (0, 1)；越界、写错类型开服报错。
+- 宿主接口 `TechniquePlacementScope`：
+  - `land(caster, target, source, placement, hit)`：打一个目标时套在那一下外面。兵器击由功法库自己套；拳脚由宿主套
+    （人体 `HumanLimbStrikes` 已套）。式上没写落点时直接执行 `hit`。
+  - `aimedGroup(target, source)`：伤害附属挑部位前问；只认同一个目标、同一个来源对象，附伤和反伤问不到。
+    选出的组在这具身体上没有时，伤害附属退回普通的攻击者偏好。组内哪个部位照伤害附属现有规则（组内均分）。
+  - `group(caster, target, placement)`、`pitchBelowLine(caster, target)`：只读，给测试和类人 AI 预判。
+- 兵器牵制钉住的部位（`TechniqueWeaponBinds`）优先于落点。
+- 部位闪：`HitFeel.part_group=12` 带这一击落中的组（没走落点为空），打中高度取该组在碰撞箱上的中段
+  （`TechniquePartBands`）。客户端在那一组外面描框约 0.2 秒，和打中粒子同一个开关，不出文字。

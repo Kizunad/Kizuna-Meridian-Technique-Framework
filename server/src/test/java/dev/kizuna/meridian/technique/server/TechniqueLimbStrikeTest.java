@@ -322,6 +322,20 @@ public final class TechniqueLimbStrikeTest {
         }
     }
 
+    @Test
+    public void placementIsValidatedAndCannotBeCombinedWithANamedPart() {
+        // 落点主组必填、组名要合法；和点名部位同时写说不清听哪个，拒绝。只写落点不走直接路。
+        Placement lift = Placement.newBuilder().setMain("arms").setLow("torso").setHigh("head").build();
+        LimbStrike placed = armStrike().toBuilder().setPlacement(lift).build();
+        TechniqueLimbStrikes.validate(placed);
+        assertFalse(TechniqueLimbStrikes.direct(placed));
+
+        assertInvalid(armStrike().toBuilder().setPlacement(Placement.newBuilder().setLow("legs")).build());
+        assertInvalid(armStrike().toBuilder().setPlacement(lift.toBuilder().setHigh("Head!")).build());
+        assertInvalid(placed.toBuilder().setFixedPartId("chest").build());
+        assertInvalid(placed.toBuilder().setArmedForearm(true /* armedForearm */).build());
+    }
+
     private static void assertInvalid(LimbStrike strike) {
         // 非法肢击在目录校验阶段就被拒绝。
         assertThrows(IllegalArgumentException.class, () -> TechniqueLimbStrikes.validate(strike));

@@ -106,23 +106,28 @@ public final class TechniqueHitFeel {
             return;
         }
         FeelHint hint = source == null ? FeelHint.getDefaultInstance() : feel(source);
-        send(target, attacker, hint, tier, blocked, blockedSource);
+        // 落点作用域还在（受伤和死亡事件都在那一下伤害里触发），问得到这一击落在哪一组。
+        String group = source == null ? "" : TechniquePlacementScope.aimedGroup(target, source).orElse("");
+        send(target, attacker, new Look(hint, tier, blocked, blockedSource, group));
     }
 
     private static void send(LivingEntity attacker, LivingEntity target, FeelHint feel) {
-        send(target, attacker, feel, HitTier.BREAK, false,
-                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED);
+        send(target, attacker, new Look(feel, HitTier.BREAK, false,
+                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, ""));
     }
 
-    private static void send(LivingEntity target, LivingEntity attacker, FeelHint feel, HitTier tier,
-                             boolean blocked, BlockedAttackSource blockedSource) {
+    /** 一条提示里除坐标外的内容；部位组为空表示没走落点。 */
+    private record Look(FeelHint feel, HitTier tier, boolean blocked, BlockedAttackSource blockedSource,
+                        String group) { }
+
+    private static void send(LivingEntity target, LivingEntity attacker, Look look) {
+        // 组好消息发给看得见两边的人；坐标全由服务端实体算出。
         Vec3 toward = target.position().subtract(attacker.position()).multiply(1, 0, 1);
         Vec3 direction = Vec3.directionFromRotation(0, attacker.getYRot());
         if (toward.lengthSqr() > 0) {
             direction = toward.normalize();
         }
-        double height = Math.clamp(attacker.getEyeY() - target.getY(),
-                target.getBbHeight() * LOWEST_HIT, target.getBbHeight() * HIGHEST_HIT);
+        double height = height(target, attacker, look.group());
         // 位置取目标朝出手者那一面的表面。
         Vec3 surface = target.position().subtract(direction.scale(target.getBbWidth() * HALF));
         var message = HitFeel.newBuilder()
@@ -133,14 +138,24 @@ public final class TechniqueHitFeel {
                 .setZ(surface.z)
                 .setDirectionX(direction.x)
                 .setDirectionZ(direction.z)
-                .setTier(tier)
-                .setBlocked(blocked)
-                .setBlockedSource(blockedSource)
-                .setFeel(feel)
+                .setTier(look.tier())
+                .setBlocked(look.blocked())
+                .setBlockedSource(look.blockedSource())
+                .setFeel(look.feel())
+                .setPartGroup(look.group())
                 .build();
         for (ServerPlayer player : recipients(target, attacker)) {
             ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));
         }
+    }
+
+    private static double height(LivingEntity target, LivingEntity attacker, String group) {
+        // 走了落点就打在那一组的中间；否则取出手者眼睛的高度，夹在目标身高的范围里。
+        double bodyHeight = target.getBbHeight();
+        return TechniquePartBands.band(group)
+                .map(band -> bodyHeight * band.middle())
+                .orElseGet(() -> Math.clamp(attacker.getEyeY() - target.getY(),
+                        bodyHeight * LOWEST_HIT, bodyHeight * HIGHEST_HIT));
     }
 
     static Set<ServerPlayer> recipients(LivingEntity target, LivingEntity attacker) {

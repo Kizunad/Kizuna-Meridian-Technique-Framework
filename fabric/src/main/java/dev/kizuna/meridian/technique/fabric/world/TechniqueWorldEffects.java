@@ -417,7 +417,8 @@ public final class TechniqueWorldEffects {
             // 先破盾的一击，盾已放下就不算挡住；26.2 的 hurtServer 被盾整下接住也返回 true，挂状态要另看这一项。
             boolean shielded = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
             float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source()) * data.multiplier());
-            boolean damaged = target.hurtServer((ServerLevel) target.level(), data.source(), dose);
+            boolean damaged = TechniquePlacementScope.land(actor, target, data.source(), data.strike().getPlacement(),
+                    () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose));
             if (blocked && data.strike().getBreakShield()
                     && data.category().getShieldInteraction() == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
                 disableShield(target, data.strike().getShieldCooldownMillis());

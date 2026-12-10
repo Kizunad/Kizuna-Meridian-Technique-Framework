@@ -102,6 +102,12 @@ public final class TechniqueLimbStrikes {
             quantity(penetration.getArmorMultiplier(), Unit.RATIO, 0, 1,
                     "limb_strike.penetration.armor_multiplier");
         }
+        if (strike.hasPlacement()) {
+            // 落点按俯仰挑组，点名部位是钉死一处，两样同时写说不清听哪个。
+            require(strike.getPartCase() == LimbStrike.PartCase.PART_NOT_SET, "limb_strike.placement",
+                    "落点和点名部位不能同时写");
+            TechniquePlacements.validate(strike.getPlacement(), "limb_strike.placement");
+        }
         validateAttachments(strike.getAttachmentsList());
         require(!strike.hasDisarm() || strike.getDisarm(), "limb_strike.disarm", "卸兵器只接受 true");
     }

@@ -787,3 +787,15 @@ name = "修习"
 source = "成员共同部分"
 "maximum_distance" = ["2", "32", "1024"]
 missing = ["meridian_brewing:brew"]
+
+[types.thrown]
+name = "掷"
+[types.thrown.ai_hints]
+[types.thrown.ai_hints_notes]
+source = "无"
+
+[types.dash]
+name = "纵"
+[types.dash.ai_hints]
+[types.dash.ai_hints_notes]
+source = "无"

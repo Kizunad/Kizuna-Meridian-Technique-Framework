@@ -113,6 +113,37 @@ class GeneratorTest(unittest.TestCase):
         # Framework 主线：显式主副手伤害身份不能启用双手握持，生成出来开服就报错。
         self.assertIn("two_hand 不进流水线", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
 
+    def test_pending_types_are_refused_with_what_they_wait_for(self):
+        # thrown、dash 进了式型表但没有生成分支（orch 12-04 18:45）：check 拦下并写明在等什么，不当兵器式生成。
+        for form_type, reason in (("thrown", "效果库第 4 项"), ("dash", "身法分支")):
+            card = VOLUME.replace('type = "thrust"', f'type = "{form_type}"')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+            self.assertIn(f"式型 {form_type} 还不能量产", errors)
+            self.assertIn(reason, errors)
+
+    def test_harness_swaps_story_fixtures_for_one_class(self):
+        # 别的仓（医疗仓）出书：[gametest] harness 写夹具类，用例不再引用 Story 仓的四个夹具类。
+        book, _, clocks, nums = self.gen()
+        book.gametest = dict(book.gametest, harness="dev.example.medical.MedicalCardHarness")
+        text = tc.gametest(book, clocks, nums, self.rules)
+        for name in ("StoryPlayer", "YunxiGameTest", "YunxiPracticeBody", "YunxiWorkReceipts"):
+            self.assertNotIn(name, text)
+        self.assertIn("import dev.example.medical.MedicalCardHarness;", text)
+        self.assertIn("MedicalCardHarness.join(", text)
+        self.assertIn("MedicalCardHarness.practitioner(", text)
+
+    def test_family_clip_table_accepts_variants_of_listed_clip(self):
+        # A 批（batch-A/README 第 0 步）：变体 ID 写成 <参照剪辑>_<变体>，族表只列参照剪辑。
+        (self.book / "book.toml").write_text(BOOK.replace('"minecraft:swords"', '"minecraft:spears"'), encoding="utf-8")
+        spear = VOLUME.replace('family = "单手快兵"', 'family = "长兵"').replace('tier = "快兵"', 'tier = "重兵"')
+        for clip, ok in (("changbing_chuo_huagan", True), ("changbing_chuoxx", False), ("changbing_chuo_off", False)):
+            card = spear.replace('clip = "demo_a"', f'clip = "{clip}"').replace(
+                'clip = "demo_b"', 'clip = "changbing_sao"')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+            self.assertEqual("thrust 剪辑是" not in errors, ok, f"{clip}: {errors}")
+
     def test_twist_required_once_playstyle_set_and_lands_in_report_not_catalog(self):
         # 用户 12-05：每式除了伤害还做一件事；书写了 playstyle，打人的式缺 twist 就不收。
         (self.book / "book.toml").write_text(BOOK.replace('lore = "测试书"', 'lore = "测试书"\nplaystyle = "抢先手"'),
@@ -157,8 +188,9 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("enemy(test, player, Math.sin(radians) * reach", java)
 
     def test_effects_fields_off_writes_neither_and_master_proto_parses(self):
-        # orch 12-03 定 B：开关缺省关，书先合；关时目录里不出现效果库的新字段，Framework 主线的 proto 能解析。
-        self.assertFalse(tc.effects_fields(self.rules))
+        # 开关 12-10 已打开；关掉时目录里仍不出现效果库的字段，Framework 主线的 proto 能解析。
+        self.assertTrue(tc.effects_fields(self.rules))
+        self.rules.pipeline["catalog"]["effects_fields"] = False
         self.gen()
         text = (self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8")
         self.assertNotIn("body_scaling", text)
@@ -195,6 +227,47 @@ class GeneratorTest(unittest.TestCase):
         (self.book / "demo_upper.card.toml").write_text(bad, encoding="utf-8")
         self.assertIn("没登记", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
 
+    def test_placement_reaches_the_catalog_and_is_checked(self):
+        # 落点（Technique b865ba4）：式卡 placement → weapon_strike.placement；组名写错、缺 main 报错。
+        def errors_for(value):
+            card = VOLUME.replace('clip = "demo_a"', f'clip = "demo_a"\nplacement = {value}')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertIn("main 必填", errors_for('{ low = "legs" }'))
+        self.assertIn("placement.low 应取", errors_for('{ main = "torso", low = "knee" }'))
+        self.assertEqual(errors_for('{ main = "torso", low = "legs" }'), "")
+        self.gen()
+        catalog = parse((self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8"))
+        strikes = [e["weapon_strike"][0] for d in catalog["definitions"] for e in d["effects"] if "weapon_strike" in e]
+        self.assertEqual(strikes[0]["placement"], [{"main": ["torso"], "low": ["legs"]}])
+        self.assertNotIn("placement", strikes[1])
+        # 没写 placement、twist 是「落点」类：照总表那一行；别的类不写。
+        form = tc.load_book(self.book).volumes[0].forms[0]
+        form.placement, form.twist = None, {"kind": "落点", "part": "头", "low": "臂"}
+        self.assertEqual(tc.placement_of(form), {"main": "head", "low": "arms"})
+        form.twist = {"kind": "站位", "sub": "拉近", "part": "臂"}
+        self.assertEqual(tc.placement_of(form), {})
+
+    def test_form_strike_kind_overrides_the_book(self):
+        # 刀背拍、刀面砸不见血：式卡 strike_kind 盖过书级和族的打击形状，只影响自己这一式。
+        def write(value):
+            card = VOLUME.replace('clip = "demo_a"', f'clip = "demo_a"\nstrike_kind = "{value}"')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertIn("strike_kind 应取", write("slap"))
+        self.assertEqual(write("blunt"), "")
+        self.gen()
+        tags = self.repo / "fabric/src/main/resources/data/meridian/tags/damage_type/kind"
+        first, second = [f.id for f in tc.load_book(self.book).volumes[0].forms][:2]
+        blunt = (tags / "blunt.json").read_text(encoding="utf-8")
+        self.assertIn(f"{first}_main_hand", blunt)
+        self.assertNotIn(f"{second}_main_hand", blunt)
+        others = "".join(p.read_text(encoding="utf-8") for p in tags.glob("*.json") if p.name != "blunt.json")
+        self.assertNotIn(f"{first}_main_hand", others)
+        self.assertIn(f"{second}_main_hand", others)
+
     def test_injury_route_and_lingering_checks(self):
         # 效果库第 1.5 项：route 只写在分路的缠身伤势上；缠身伤势不许写 duration_ms；慢毒已登记。
         self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
@@ -218,6 +291,7 @@ class GeneratorTest(unittest.TestCase):
         # 残本代价（用户 12-04）：书级 backlash → 每式 caster_cost、四个提示键加 .cost、GameTest 每式核施放者 +1 档。
         (self.book / "book.toml").write_text(BOOK.replace('lore = "测试书"', 'lore = "测试书"\nbacklash = { route = "INJURY_ROUTE_MERIDIAN" }'),
                                             encoding="utf-8")
+        self.rules.pipeline["catalog"]["effects_fields"] = False
         self.assertIn("effects_fields", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
         self.rules.pipeline.setdefault("catalog", {})["effects_fields"] = True
         self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
@@ -439,6 +513,9 @@ penetration = { organ_share = 0.6, armor_multiplier = 0.5 }
         self.assertFalse((tags / "off_hand.json").exists())
         java = next((self.repo / "fabric/src/gametest/java").rglob("DemoFistCardGameTest.java")).read_text(encoding="utf-8")
         self.assertIn("BARE = 4.0", java)
+        # 双臂式的期望剂量要乘 Human 的 1.2，单臂式不乘；没有双臂式的书不出这个常量。
+        self.assertEqual(java.count(", BARE * BOTH_ARMS);"), card.count('arm = "BOTH_ARMS"'))
+        self.assertEqual("BOTH_ARMS = 1.2" in java, 'arm = "BOTH_ARMS"' in card)
         self.assertIn('"demo:fist_torso"', java)
         if catalog_schema.available() and catalog_schema.TECHNIQUE.exists():
             self.assertIsNone(catalog_schema.parse_error(text, catalog_schema.message_class(work=self.root / "schema")))
@@ -448,6 +525,108 @@ penetration = { organ_share = 0.6, armor_multiplier = 0.5 }
         for expected in ("LIFT 要写 lift_speed", "后备锥固定 60", "不收这些字段"):
             self.assertIn(expected, errors)
 
+
+    def test_fist_family_pairs_arm_with_clip_and_writes_leg_strikes(self):
+        # 拳掌族（pipeline.toml [family."拳掌"]）：用 quanjiao_ 剪辑的式，剪辑要是本式型那段，arm 和 _off 对上；
+        # 腿法式型（12-05 接上）写 leg，出 limb_strike 的 leg 分支，书级另写 leg_rules；body 不写时取族表缺省。
+        fist = self.repo / "docs/cards/demo_quanjiao"
+        fist.mkdir(parents=True)
+        head = ('schema = 1\nkind = "fist"\nnamespace = "demo"\nbook = "demo_quanjiao"\n'
+                'arm_rules = { require_grounded = false, base_damage = 4 }\n')
+        tail = ('\n[gametest]\ndir = "fabric/src/gametest/java"\npackage = "dev.kizuna.demo"\n'
+                'class = "DemoQuanjiaoCardGameTest"\n')
+        legs = 'leg_rules = { require_grounded = true, base_damage = 3, armor_damage = 0.5, durability_cost = 1 }\n'
+        (fist / "book.toml").write_text(head + legs + tail, encoding="utf-8")
+        card = """schema = 1
+volume = "quanjiao_upper"
+order = 1
+realm = "凡人"
+tier = "重兵"
+family = "拳掌"
+sources = [{ kind = "drop", entity = "minecraft:villager", chance = 0.1, note = "掉落" },
+           { kind = "tag", tag = "demo:pool", note = "池子" }]
+
+[[forms]]
+id = "jab"
+type = "opener"
+role = "入门"
+clip = "quanjiao_zhiquan_off"
+arm = "FRONT_ARM"
+knockback = 0.4
+
+[[forms]]
+id = "push"
+type = "inch_power"
+role = "功能"
+clip = "quanjiao_tuizhang"
+arm = "REAR_ARM"
+knockback = 1.0
+
+[[forms]]
+id = "kick"
+type = "push_kick"
+role = "常规"
+clip = "quanjiao_qiandeng"
+leg = "REAR_LEG"
+knockback = 1.0
+
+[[forms]]
+id = "sweep_low"
+type = "roundhouse"
+role = "群体"
+clip = "quanjiao_saotui_off"
+leg = "FRONT_LEG"
+targets = 3
+knockback_kind = "TRIP"
+knockback = 1.0
+"""
+        card += ('\n[[forms]]\nid = "high_jab"\ntype = "opener"\nrole = "常规"\nclip = "quanjiao_zhiquan_gao"\n'
+                 'arm = "REAR_ARM"\nknockback = 0.4\n')   # 按参数出的变体
+        (fist / "quanjiao_upper.card.toml").write_text(card, encoding="utf-8")
+        book = tc.load_book(fist)
+        self.assertEqual(tc.check_book(book, self.rules), [])
+        push = book.volumes[0].forms[1]
+        self.assertEqual(tc.body_of(push, self.rules)["muscles"], ["legs", "core", "arm"])
+        # 生成：腿法式出 limb_strike { leg: … }，书上 arm_rules、leg_rules 都写；两腿做主功
+        assets = self.pa / "src/main/resources/assets/kizuna_players_animation"
+        index = json.loads((assets / "player_anim_index.json").read_text(encoding="utf-8"))
+        for clip, length in (("quanjiao_zhiquan_off", 0.68), ("quanjiao_tuizhang", 0.92), ("quanjiao_qiandeng", 1.15),
+                             ("quanjiao_saotui_off", 1.55), ("quanjiao_zhiquan_gao", 0.70)):
+            index["animations"].append({"id": clip, "phases": [{"id": "hit", "start": length / 3, "end": length / 2}]})
+            (assets / f"animations/{clip}.animation.json").write_text(json.dumps(
+                {"animations": {f"x.{clip}": {"animation_length": length}}}), encoding="utf-8")
+        (assets / "player_anim_index.json").write_text(json.dumps(index), encoding="utf-8")
+        tree = tc.Tree(book.repo)
+        clocks, nums, text = tc.compute(book, self.rules, self.pa, tree)
+        tc.generate(book, self.rules, self.pa, tree, clocks, nums, text)
+        res = self.repo / "fabric/src/main/resources"
+        text = (res / "data/demo/demo_quanjiao.txtpb").read_text(encoding="utf-8")
+        catalog = parse(text)
+        self.assertIn("leg_rules {", text)
+        self.assertIn("armor_damage { value: 0.5 unit: DAMAGE_POINT }", text)
+        self.assertIn("durability_cost: 1", text)
+        self.assertEqual(text.count("leg: REAR_LEG"), 1)
+        self.assertEqual(text.count("leg: FRONT_LEG"), 1)
+        self.assertEqual(text.count("arm: "), 3)
+        self.assertEqual(len(catalog["definitions"]), 5)
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoQuanjiaoCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertIn("LEG_BARE = 3.0", java)
+        self.assertEqual(java.count(", LEG_BARE);"), 2)
+        if catalog_schema.available() and catalog_schema.TECHNIQUE.exists():
+            self.assertIsNone(catalog_schema.parse_error(text, catalog_schema.message_class(work=self.root / "schema")))
+        # 查卡：手脚对不上剪辑、腿法写了 arm、LIFT、书没写 leg_rules
+        bad = (card.replace('clip = "quanjiao_zhiquan_off"', 'clip = "quanjiao_zhiquan"')
+               .replace('clip = "quanjiao_tuizhang"', 'clip = "quanjiao_dian"')
+               .replace('clip = "quanjiao_qiandeng"', 'clip = "quanjiao_qiandeng_off"')
+               .replace('leg = "FRONT_LEG"', 'arm = "FRONT_ARM"')
+               .replace('knockback_kind = "TRIP"', 'knockback_kind = "LIFT"\nlift_speed = 6'))
+        (fist / "quanjiao_upper.card.toml").write_text(bad, encoding="utf-8")
+        (fist / "book.toml").write_text(head + tail, encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(fist), self.rules))
+        for expected in ("arm = FRONT_ARM 要用剪辑 quanjiao_zhiquan_off", "inch_power 剪辑是 ['quanjiao_tuizhang']（或其变体",
+                         "leg = REAR_LEG 要用剪辑 quanjiao_qiandeng", "roundhouse 是腿法，写 leg", "不能 LIFT",
+                         "book.toml 要写 leg_rules"):
+            self.assertIn(expected, errors)
 
 if __name__ == "__main__":
     unittest.main()

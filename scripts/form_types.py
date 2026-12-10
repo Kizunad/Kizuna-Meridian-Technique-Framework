@@ -37,7 +37,7 @@ ROUND_DIGITS = 3
 HAND_WRITTEN_BOOKS = ("meridian_piglin_sword:molten_sword", "meridian_piglin:gold_eating", "meridian_witch:brew_arts")
 # 有这些效果就算打击式，类人要靠 ai_hints 才会选它。
 ATTACK_OPS = (*STRIKES, "throw", "grapple", "launch_projectile")
-FAMILIES = ("单手快兵", "重兵", "拳掌", "腿", "守", "弓弩", "内功")
+FAMILIES = ("单手快兵", "重兵", "拳掌", "腿", "守", "弓弩", "内功", "暗器", "身法")
 SITUATION_FLAGS = ("target_guarding", "target_shielded", "surrounded", "target_behind", "target_airborne",
                    "target_downed", "target_casting", "target_armored", "target_moving", "under_attack",
                    "self_pursued", "self_approached", "follow_up_window", "in_combat")

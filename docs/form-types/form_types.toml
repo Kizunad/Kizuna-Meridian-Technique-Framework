@@ -5,7 +5,7 @@
 #
 # 字段：
 #   name        中文式型名
-#   families    { 兵器族 = 族内动作 }，兵器族取规划 39 §3.1 的族表：单手快兵、重兵、拳掌、腿、守、弓弩；
+#   families    { 兵器族 = 族内动作 }，兵器族取规划 39 §3.1 的族表：单手快兵、重兵、拳掌、腿、守、弓弩、内功、暗器、身法；
 #               不出动作的式型写空表
 #   borrow      { 节奏档 = 式型 ID }，本式型在该档样本不足两式时借哪个式型的中心
 #   members     目录里的式 ID（不带版本）
@@ -416,6 +416,29 @@ note = "三十多秒的修炼、练功和熬制，不在战斗里放。"
 [types.practice.situations]
 select = [{ in_combat = false }]
 avoid = [{ in_combat = true }]
+
+# ── 暗器、身法（orch 12-04 18:45，第 21–50 部设计稿 PLAN.md 第六节第 3 条）──────────
+# 两个式型先进表，流水线还没有它们的生成分支：pipeline.toml [pending] 里登记着，check 会拦下并写明在等什么。
+# 鞭的 lash 等用户定第 1 条（鞭和轻功要不要做）再加。
+
+[types.thrown]
+name = "掷"
+families = { "暗器" = "掷" }
+borrow = { "快兵" = "thrust" }
+members = []
+note = "手里的耗用物脱手飞出（镖、针、袖箭、蒺藜）：打击点在出手刻之后、随弹道到达，单目标为主，撒类可以多目标。样本没有之前借直刺的快兵中心。暗器族 throw_family.py 五个函数（甩、掷、袖、撒、藏针），PA 要多标一个出手刻。"
+[types.thrown.situations]
+select = [{ distance = [3.0, 12.0] }, { distance = [3.0, 12.0], self_pursued = true }]
+avoid = [{ distance = [0.0, 1.5] }]
+
+[types.dash]
+name = "纵"
+families = { "身法" = "纵" }
+members = []
+note = "只位移（impulse）、不打击：纵、拔、踏壁、空中回身。收两腿的体力做功，不出伤害类型。没有数值带要回归，所以不借中心。"
+[types.dash.situations]
+select = [{ self_pursued = true }, { surrounded = true }, { distance = [6.0, 20.0], in_combat = true }]
+avoid = [{ in_combat = false }]
 
 # ── 归不进 ───────────────────────────────────────────────
 

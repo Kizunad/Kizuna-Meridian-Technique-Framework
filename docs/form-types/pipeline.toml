@@ -66,13 +66,16 @@ with_clip = ["M", "冷却", "距离"]
 [forbidden]
 types = ["held_guard"]
 
+# 已进式型表、生成分支还没做的式型（orch 12-04 18:45）：check 拦下，报出在等什么。分支做好就从这里删掉。
+[pending]
+thrown = "暗器分支没做：要等效果库第 4 项（THROWN 投掷物）合进主线、暗器族剪辑带出手刻"
+dash = "身法分支没做：只位移不打击，要先做 impulse、两腿做功的生成分支和身法族剪辑"
+
 # ── 目录字段开关 ─────────────────────────────────────
 # effects_fields：目录写不写 body_scaling（身体加成）和 weapon_strike.target_statuses（命中挂状态）。
-# 这两个字段是效果库（wt-technique-effects）新加的 proto 字段，Framework 主线没合之前写进目录会解析失败。
-# orch 12-03 定 B：缺省关，书先合；效果库合进主线后打开，把已合的书一次重生成、带上 body_scaling 再跑一轮测试。
-# 用户 12-03「每个动作需要考虑到身体素质本身加成」，0.1.1 前必须打开。关着时 body 仍校验、仍进生成稿。
+# 效果库已在主线（32184b0），12-10 打开；关掉时 body 仍校验、仍进生成稿，只是不写进目录。
 [catalog]
-effects_fields = false
+effects_fields = true
 
 # ── 身体加成（用户 12-03：「每个动作需要考虑到身体素质本身加成」）──────────────
 # 每式按参与肌肉当下的力量、爆发、耐力缩放；目录字段是 body_scaling（效果库第 1 项定的格式），起手时冻结系数，
@@ -146,3 +149,180 @@ colors = { metal = 13225686, earth = 12749381, fire = 14828843, water = 3108560,
 [fist]
 arm_watts = { "入门" = 66.67, "常规" = 100, "功能" = 100, "群体" = 116.67, "终式" = 116.67, "长控制" = 100 }
 leg_watts = { "入门" = 50, "常规" = 100, "功能" = 100, "群体" = 100, "终式" = 100, "长控制" = 100 }
+# ── 兵器族（长兵，orch 12-03，LONG-WEAPON-FAMILY-TASK.md）────────────────────────
+# 一个兵器族在这里登记：族里有哪些式型（式型 → 族内动作名）、每个式型用 PA 的哪段剪辑（副手自动加 _off）、
+# 以及按族覆盖的打击形状和身体加成。式卡的 family 写族名；check 认 form_types.toml 的 families 或这里的 types 之一。
+# 剪辑由 Kizuna-remote-session/handoff/i5-c4-c8-work/longweapon/longweapon_family.py 按参数生成（规划 39 §3.1）。
+# 手别前缀：剪辑都是 changbing_*，书的 handed_prefix 写 "<命名空间>:changbing_"，该前缀要进人体仓 HANDED_PRESENTATIONS
+# （现有 meridian_story:changbing_；别的命名空间出矛法、棍法书时加一行）。
+[family."长兵"]
+weapon_tag = "minecraft:spears"      # 原版 26.2：木、石、铜、铁、金、钻石、下界合金矛
+tier = "重兵"                        # 节奏档：长兵整招 0.70–0.95 s，比剑慢一档，借重兵的冷却、距离中心
+types = { thrust = "戳", sweep = "扫", rising_cut = "挑", return_cut = "回身刺" }
+clips = { thrust = ["changbing_chuo"], sweep = ["changbing_sao", "changbing_lun"], rising_cut = ["changbing_tiao"], return_cut = ["changbing_huishen"] }
+
+# 打击形状：矛尖一线，戳和回身刺都是窄角穿刺；扫是矛杆抡开的半圆，比剑的横扫（180°）窄但不靠剑刃；挑是自下而上的窄扇。
+# 距离不在这里给：按式型回归中心（重兵档）出，式卡要更远就写 distance（原版矛 AttackRange 比剑长约 1 格，式卡可以照写）。
+[family."长兵".shape]
+thrust = { angle = 16, kind = "piercing" }
+return_cut = { angle = 20, kind = "piercing" }
+rising_cut = { angle = 40, kind = "piercing" }
+sweep = { angle = 150, kind = "cutting" }
+
+# 身体加成缺省（用户 12-03「每个动作需要考虑到身体素质本身加成」）：
+# - 戳：手臂爆发（送肩、伸肘那一下），长兵还要腰腹把转胯的劲传上去；
+# - 扫：躯干和腿部的力量（胯带腰、腰带肩把矛杆抡开），手臂只是传递，所以范围放得最宽；
+# - 挑：手臂和腰腹的爆发（沉身后起身、抖腕挑起）；
+# - 回身刺：腿和腰腹的爆发（拧胯转身），再加手臂。
+# 带上步（lunge）的式另加腿、爆发，同 [body].lunge。
+[family."长兵".body]
+thrust = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+sweep = { muscles = ["core", "legs", "arm"], ability = "force", range = [0.75, 1.4] }
+rising_cut = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+return_cut = { muscles = ["legs", "core", "arm"], ability = "burst", range = [0.8, 1.35] }
+
+
+# ── 兵器族（刀，orch 12-04，BLADE-HEAVY-INNER-FAMILY-TASK.md）────────────────────────
+# 接在 [family."长兵"] 后面（依赖 longweapon-over-massprod.patch 里 technique_card.py 的 family_rule 和 check 的族剪辑核对）。
+# 剪辑由 Kizuna-remote-session/handoff/i5-c4-c8-work/blade/blade_family.py 按参数生成：七个式型函数
+# 劈 pi(slant, height, pause)、撩 liao(start, end_height)、抹 mo(arc, lunge, height)、扫 sao(low, arc, wrap, backhand, advance)、
+# 回身斩 huishen(turn, body, rise)、扑斩 puzhan(dist, path)、拖刀 tuodao(retreat)。
+# 一段剪辑只给一部书的一式用（用户 12-04：动作不许为了省事复用）：新刀书在 blade_family.py 的 FORMS 里加新参数组合、出新剪辑，
+# 再把剪辑 ID 加进下面 clips 对应式型的列表。式卡的式型（type）仍用 form_types.toml 里的那几个，刀的七种动作按下表落到式型上：
+#   diagonal_cut ← 劈、抹、扑斩（向下或横着砍出去）；rising_cut ← 撩、挑、扑撩；return_cut ← 回身斩、拖刀；sweep ← 扫、分撩。
+# 手别前缀：剪辑都是 dao_*，书的 handed_prefix 写 "<命名空间>:dao_"，该前缀要进人体仓 HANDED_PRESENTATIONS（现有 meridian_story:dao_）。
+[family."刀"]
+weapon_tag = "meridian:sabers"
+tier = "快兵"                        # 刀整招 0.72–0.95 s，比剑慢半档、比长兵快；冷却、距离仍按快兵中心
+types = { diagonal_cut = "劈", rising_cut = "撩", return_cut = "回身斩", sweep = "扫" }
+clips = { diagonal_cut = ["dao_xiepi", "dao_dingpi", "dao_pumo", "dao_fanpi", "dao_puliao_kangzhuang"], rising_cut = ["dao_houliao", "dao_puliao", "dao_titiao"], return_cut = ["dao_yexia", "dao_cebai", "dao_tuodao", "dao_beiliao"], sweep = ["dao_tiedi", "dao_chantou", "dao_fenliao", "dao_xuansao", "dao_dinghuan"] }
+
+# 打击形状：刀只砍不刺，全是斩击。劈的扇面比剑的斜斩宽一点（刀身宽、抡得开）；回身斩按砍侧后算 80°，式卡用 angle、facing 细调。
+[family."刀".shape]
+diagonal_cut = { angle = 70, kind = "cutting" }
+rising_cut = { angle = 55, kind = "cutting" }
+return_cut = { angle = 80, kind = "cutting" }
+sweep = { angle = 180, kind = "cutting" }
+
+# 身体加成缺省（用户 12-03「每个动作需要考虑到身体素质本身加成」）：刀以劈、撩、抹为主，劲从腰胯来，靠刀背压下去。
+# - 劈：腰腹和持刀臂的力量（胯带腰把刀压下去，过顶劈、反劈都是沉劲），范围放宽到 1.4；
+# - 撩：持刀臂和腿的爆发（沉身后起身、抖腕撩起），腰腹传劲；
+# - 回身斩：腿和腰腹的爆发（拧胯转身、后坐拖刀都靠腿），再加持刀臂；
+# - 扫：腰腹、腿的力量（伏身贴地、缠头旋身），手臂只是传递，范围最宽。
+# 带上步（lunge）的式另加腿、爆发，同 [body].lunge。式卡写了 body 以式卡为准。
+[family."刀".body]
+diagonal_cut = { muscles = ["core", "arm"], ability = "force", range = [0.8, 1.4] }
+rising_cut = { muscles = ["arm", "legs", "core"], ability = "burst", range = [0.8, 1.3] }
+return_cut = { muscles = ["legs", "core", "arm"], ability = "burst", range = [0.8, 1.35] }
+sweep = { muscles = ["core", "legs", "arm"], ability = "force", range = [0.75, 1.4] }
+
+
+# ── 兵器族（锤，orch 12-04，BLADE-HEAVY-INNER-FAMILY-TASK.md）────────────────────────
+# 接在 [family."刀"] 后面（同样依赖 longweapon-over-massprod.patch 里 technique_card.py 的 family_rule 和族剪辑核对）。
+# 剪辑由 Kizuna-remote-session/handoff/i5-c4-c8-work/blade/heavy_family.py 按参数生成，双手握柄（副手接在柄上 3.5 px）：
+# 砸 za(slant, depth)、抡 lun(arc, hook)、撞 zhuang(mode push|side, lunge)、横扫 hengsao(arc, lunge, low)、旋身 xuanshen(overhead)。
+# 锤要沉：起手长（整招 1.10–1.30 s，打击点在 55%–58%）、蓄势后坐明显（coil 6、antic 9），打中以后收不住、顺着惯性带过去再回架（hold 0.10）。
+# 一段剪辑只给一部书的一式用（用户 12-04：动作不许为了省事复用）。崩岳锤原先借破门斩的 door_breaker_* 六段，这里一式一段换掉。
+# 手别前缀：剪辑都是 chui_*，书的 handed_prefix 写 "<命名空间>:chui_"，该前缀要进人体仓 HANDED_PRESENTATIONS（现有 meridian_story:chui_）。
+[family."锤"]
+weapon_tag = "meridian:hammers"
+tier = "重兵"
+types = { opener = "端撞", hook = "钩拉", heavy_cleave = "重砸", ram = "冲撞", finale = "旋砸" }
+clips = { opener = ["chui_duanchui"], hook = ["chui_gouyan"], heavy_cleave = ["chui_bengdi"], ram = ["chui_hengzhuang", "chui_puzhuang"], finale = ["chui_xuanzhen"] }
+
+# 打击形状：锤全是钝击。重砸、旋砸是砸地的扇面，冲撞、端撞窄。
+[family."锤".shape]
+opener = { angle = 40, kind = "blunt" }
+hook = { angle = 70, kind = "blunt" }
+heavy_cleave = { angle = 60, kind = "blunt" }
+ram = { angle = 90, kind = "blunt" }
+finale = { angle = 360, kind = "blunt" }
+
+# 身体加成缺省（用户 12-03「每个动作需要考虑到身体素质本身加成」）：锤靠体重和腰胯，手臂只是把锤送出去，力量为主、范围放宽。
+# - 端撞：双臂和腰腹的力量（端平往前一捅）；
+# - 钩拉：腰腹、双臂的力量（拧腰抡弧、往回带）；
+# - 重砸：腰腹、腿的力量（过顶下砸靠沉身，砸地那一下腿要撑住），上限最高；
+# - 冲撞：腿、腰腹的爆发（上步或扑步拿身子撞）；
+# - 旋砸：腿、腰腹的力量（整圈旋身带锤），再加耐力（一圈转下来不散）。
+[family."锤".body]
+opener = { muscles = ["arm", "core"], ability = "force", range = [0.8, 1.35] }
+hook = { muscles = ["core", "arm"], ability = "force", range = [0.8, 1.4] }
+heavy_cleave = { muscles = ["core", "legs", "arm"], ability = "force", range = [0.75, 1.5] }
+ram = { muscles = ["legs", "core"], ability = "burst", range = [0.8, 1.4] }
+finale = { muscles = ["legs", "core", "arm"], ability = "force", range = [0.75, 1.45] }
+
+
+# ── 拳掌族（拳脚动作族，orch 12-04，FIST-FAMILY-TASK.md）───────────────────────
+# 和上面 [fist] 的分工：[fist] 是拳掌书怎么出（书级 arm_rules、两臂两腿做功功率）；这里是拳掌卷能用哪些式型、
+# 每个式型用 PA 的哪段剪辑、按族的打击形状和身体加成。卷 family = "拳掌" 的式型认 form_types.toml 的 families
+# 或这里的 types 之一。剪辑由 Kizuna-remote-session/handoff/i5-c4-c8-work/fist/fist_family.py 按参数生成。
+# 剪辑分手：quanjiao_<式> 是右手（后手）出，quanjiao_<式>_off 是左手（前手）出。式卡 arm = "REAR_ARM" 或 "BOTH_ARMS"
+# 写 quanjiao_<式>，"FRONT_ARM" 写 quanjiao_<式>_off（check 只核用了 quanjiao_ 剪辑的式）。limb_strike 不按手持物选手，
+# 所以不进人体仓 HANDED_PRESENTATIONS。袖手拳的三段（villager_*，整段全身不分手）等别的剪辑照旧能用。
+# 腿法（膝、前蹬、侧踹、扫腿）：式型登记在 leg 里，式卡写 leg（REAR_LEG 右腿用 quanjiao_<式>，FRONT_LEG 左腿用 _off），
+# 出 limb_strike 的 leg 分支（12-05 接上；Framework 的肢击 oneof limb 里 leg、arm 二选一），书级另写 leg_rules。
+# 擒拿是两个人的动作，不在这一族。
+[family."拳掌"]
+clip_prefix = "quanjiao_"
+
+[family."拳掌".types]
+opener = "直拳"
+sweep = "摆拳"
+rising_cut = "上勾"
+inch_power = "推掌"
+diagonal_cut = "劈掌"
+heavy_cleave = "肘击"
+hook = "爪"
+thrust = "点"
+ram = "膝撞"
+push_kick = "前蹬"
+back_kick = "侧踹"
+roundhouse = "扫腿"
+
+[family."拳掌".clips]
+opener = ["quanjiao_zhiquan"]
+sweep = ["quanjiao_baiquan"]
+rising_cut = ["quanjiao_shanggou"]
+inch_power = ["quanjiao_tuizhang"]
+diagonal_cut = ["quanjiao_pizhang"]
+heavy_cleave = ["quanjiao_zhouji"]
+hook = ["quanjiao_zhua"]
+thrust = ["quanjiao_dian"]
+ram = ["quanjiao_xizhuang"]
+push_kick = ["quanjiao_qiandeng"]
+back_kick = ["quanjiao_cechuai"]
+roundhouse = ["quanjiao_saotui"]
+
+[family."拳掌".leg]
+ram = "leg_strike"
+push_kick = "leg_strike"
+back_kick = "leg_strike"
+roundhouse = "leg_strike"
+
+# 打击形状：拳掌伤害一律 blunt（limb_strike 只有一个伤害身份），单体后备锥固定 60°（Framework 校验），
+# 这里只给多人式的扇形：摆拳横抡一片、扫腿贴地扫半圈。
+[family."拳掌".shape]
+sweep = { angle = 90, kind = "blunt" }
+roundhouse = { angle = 180, kind = "blunt" }
+
+# 身体加成缺省（用户 12-03「每个动作需要考虑到身体素质本身加成」；拳掌式卡不写 body，全按这张表）：
+# - 直拳：蹬地转胯送肩，腿、腰、臂一条劲，爆发；
+# - 摆拳：腰带肩横抡，力量；上勾：沉身后起身，腿带腰，爆发；
+# - 推掌：蹬地送胯、两肩前送，腿和腰的力量最多，范围放得最宽；
+# - 劈掌：臂和腰往下砸，力量；肘击：近身拧腰带肘，力量，范围窄（贴身没有加速距离）；
+# - 爪：手指扣抓再回拉，靠握力（手臂力量），范围窄；点：二指快点，只是手臂的爆发，范围最窄（靠准不靠劲）；
+# - 膝撞：提膝前顶，腿和腰的爆发；前蹬：腿伸直蹬出，腿的力量；侧踹：拧胯侧踹，腿和腰的力量，范围宽；
+#   扫腿：贴地横扫，腿带腰的爆发。
+[family."拳掌".body]
+opener = { muscles = ["arm", "core", "legs"], ability = "burst", range = [0.8, 1.3] }
+sweep = { muscles = ["core", "arm"], ability = "force", range = [0.8, 1.35] }
+rising_cut = { muscles = ["legs", "core", "arm"], ability = "burst", range = [0.8, 1.35] }
+inch_power = { muscles = ["legs", "core", "arm"], ability = "force", range = [0.75, 1.4] }
+diagonal_cut = { muscles = ["arm", "core"], ability = "force", range = [0.8, 1.3] }
+heavy_cleave = { muscles = ["core", "arm"], ability = "force", range = [0.85, 1.25] }
+hook = { muscles = ["arm"], ability = "force", range = [0.85, 1.25] }
+thrust = { muscles = ["arm"], ability = "burst", range = [0.9, 1.15] }
+ram = { muscles = ["legs", "core"], ability = "burst", range = [0.8, 1.3] }
+push_kick = { muscles = ["legs"], ability = "force", range = [0.8, 1.35] }
+back_kick = { muscles = ["legs", "core"], ability = "force", range = [0.8, 1.4] }
+roundhouse = { muscles = ["legs", "core"], ability = "burst", range = [0.8, 1.3] }

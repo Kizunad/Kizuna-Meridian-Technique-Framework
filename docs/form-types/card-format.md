@@ -49,8 +49,10 @@
 | `break_shield` | 破盾（挡后盾冷却 2 秒） | false |
 | `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
 | `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |
-| `body` | 身体加成：`{ muscles = ["arm","core","legs"], ability = "force"/"burst"/"endurance", range = [下, 上] }`。不写按 pipeline.toml 的式型缺省，带上步的另加腿和爆发。**必须能落到非空**（用户 12-03）。由 `pipeline.toml` 的 `[catalog] effects_fields` 开关决定写不写目录 `body_scaling`（缺省关：效果库合进 Framework 主线前写进去会解析失败；0.1.1 前要打开），开时：arm 读持剑臂槽、legs 读双腿槽（没上步的加一个可选腿槽，伤了腿照样能出招，不收腿的体力），core 人体仓还没有躯干肌肉标签、暂不读；能力取第一项。起手时冻结系数，现在缩放挂状态的强度和时长 | 按式型 |
+| `body` | 身体加成：`{ muscles = ["arm","core","legs"], ability = "force"/"burst"/"endurance", range = [下, 上] }`。不写按 pipeline.toml 的式型缺省，带上步的另加腿和爆发。**必须能落到非空**（用户 12-03）。`pipeline.toml` 的 `[catalog] effects_fields` 打开时写进目录 `body_scaling`（12-10 已打开）：arm 读持剑臂槽、legs 读双腿槽（没上步的加一个可选腿槽，伤了腿照样能出招，不收腿的体力），core 人体仓还没有躯干肌肉标签、暂不读；能力取第一项。起手时冻结系数，现在缩放挂状态的强度和时长 | 按式型 |
 | `statuses` | 命中挂状态：`[{ id, strength = 1, duration_ms = 0, chance = 1, spares_mortals = false }]`，最多 4 条，同一状态一条。`id` 只能取 pipeline.toml `[statuses].known` 里的（点穴、迟滞、冰封、中毒、内伤）；`duration_ms` 0 用状态自己的时长；`spares_mortals` 对凡人不挂。打中（真正打进伤害）才挂，盾挡、守式整下接住都不挂。缠身伤势（内伤、慢毒，`[statuses].lingering`）不按时消失，不许写 `duration_ms`；分路的（内伤，`[statuses].routed`）可写 `route = "INJURY_ROUTE_CHEST_LUNG" / "INJURY_ROUTE_ABDOMEN" / "INJURY_ROUTE_MERIDIAN"`，点穴类写经脉，不写就照打中部位和这一式耗不耗真元定；写在不分路的状态上 check 报错。要 `effects_fields` 打开 | 无 |
+| `placement` | 落点：`{ main = "torso", low = "legs", high = "head" }`，组名取 `head`、`torso`、`arms`、`legs`，`main` 必填，`low`、`high` 不写等于 `main`。按出手那一刻的俯仰选组，门槛在 `config/meridian-technique-placement.toml`，见 Contracts「落点」。拳掌式也能写。`twist` 是「落点」类的不用另写，照 twist 的 part、low、high 生成 | 无 |
+| `strike_kind` | 这一式的伤害类别 `cutting`、`piercing`、`blunt`，盖过书级 `strike_kind` 和族的打击形状。刀背拍、刀面砸这类不见血的写 `blunt`。拳掌式一律钝伤，不能写 | 书级，再没有看族 |
 | `deviation` | 偏离：`{ quantity, sigma, reason, pays }`。剪辑定了时刻，所以只能偏 `M`、`冷却`、`距离`；超 ±2σ 必须写 `pays` | 空 |
 | `ai` | 和式型默认 `ai_hints` 的差，字段路径同 proto，如 `"combat.surrounded_weight" = 4` | 空 |
 | `follow_up` | 承接：`{ from = 前式, start_ms, recovery_start_ratio = 0.5, after_recovery_millis = 500 }` | 空 |
@@ -78,6 +80,8 @@ GameTest：每式一个用例。试剑者开本行两经，内腔真元换成本
 ## 拳掌（limb_strike 分支，12-04）
 
 空手打的书（照村民《袖手拳》）。`book.toml` 写 `kind = "fist"` 和书级 `arm_rules = { require_grounded = false, base_damage = 4 }`（`ignore_held_items` 生成器总写 true；拳掌书不能再有 `held_item_rules`，Framework 开服即报错），不写 `weapon_tag`、`refusal_key`、`handed_prefix`。卷 `family = "拳掌"`，式型要在式型表里有拳掌动作（现有：`opener` 直拳、`rising_cut` 托举、`inch_power` 寸劲）。
+
+**拳掌族剪辑（12-04，`pipeline.toml [family."拳掌"]`）**：PA 的 `quanjiao_*` 一族另给拳掌卷 12 个式型——`opener` 直拳、`sweep` 摆拳、`rising_cut` 上勾、`inch_power` 推掌、`diagonal_cut` 劈掌、`heavy_cleave` 肘击、`hook` 爪、`thrust` 点，各有 `quanjiao_<式>`（右手，`arm = "REAR_ARM"` 或 `"BOTH_ARMS"`）和 `quanjiao_<式>_off`（左手，`"FRONT_ARM"`），check 核剪辑和 arm 对上；腿法 `ram` 膝撞、`push_kick` 前蹬、`back_kick` 侧踹、`roundhouse` 扫腿（12-05 接上）：式卡写 `leg = "REAR_LEG"`（右腿，剪辑本名）或 `"FRONT_LEG"`（左腿，`_off`），不写 `arm`；出 `limb_strike { leg: … }`，伤害按书级 `leg_rules`（`book.toml` 写 `leg_rules = { require_grounded = true, base_damage = 3, armor_damage = 0.5, durability_cost = 1 }`：光脚基础伤害、每点靴子护甲加成、每式扣靴子耐久），不能 `LIFT`（腿击没有竖直速度），也不能 `BOTH_LEGS`（族里都是单腿踢）。出腿的式两腿做主功、两臂辅助（拳掌两档功率对调）。一部拳掌书可以同时有出拳和出腿的式，书上 `arm_rules`、`leg_rules` 都写。拳掌式不写 `body`，按族表的式型缺省出（推掌是腿、腰、臂的力量，点只是手臂的爆发，等等）。
 
 每式除兵器式的 `targets`、`distance`、`facing`（只能 0 或 180）、`knockback`、`lunge`、`deviation`、`ai`、`follow_up` 外，另认：
 

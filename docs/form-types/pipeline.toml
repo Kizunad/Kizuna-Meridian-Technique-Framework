@@ -252,6 +252,41 @@ ram = { muscles = ["legs", "core"], ability = "burst", range = [0.8, 1.4] }
 finale = { muscles = ["legs", "core", "arm"], ability = "force", range = [0.75, 1.45] }
 
 
+# ── 兵器族（棍，orch 12-11）────────────────────────────────────────────────────
+# 第 37–40 部。两手握杆中段，前梢、后梢都能打；剪辑由 Kizuna-remote-session/handoff/i5-c4-c8-work/batchA/staff.py 按关键帧生成，
+# 出片后副手逐帧钉在杆上。一段剪辑只给一部书的一式用。
+# 式卡的式型落法：heavy_cleave ← 劈、杵；sweep ← 扫、舞花、旋身；thrust ← 戳把、点；ram ← 横推、撑顶；rising_cut ← 撩、挑；
+# return_cut ← 竖拨（拨开身侧的人）；finale ← 抡圆、封拍。
+# 手别前缀：剪辑都是 gun_*，书的 handed_prefix 写 "<命名空间>:gun_"，该前缀要进人体仓 HANDED_PRESENTATIONS。
+[family."棍"]
+weapon_tag = "meridian:staves"
+tier = "重兵"                        # 棍整招 1.0–1.6 s，比剑慢一档，同矛
+types = { heavy_cleave = "劈", sweep = "扫", thrust = "戳", ram = "推", rising_cut = "撩", return_cut = "拨", finale = "抡" }
+clips = { heavy_cleave = ["gun_pi", "gun_chu"], sweep = ["gun_sao", "gun_wuhua"], thrust = ["gun_chuo"], ram = ["gun_cheng", "gun_tui"], rising_cut = ["gun_liao"], return_cut = ["gun_bo"], finale = ["gun_xuan", "gun_pi"] }
+
+# 打击形状：棍没有刃也没有尖，全是钝击。戳比矛宽（棍头粗），扫、抡靠杆身。
+[family."棍".shape]
+heavy_cleave = { angle = 50, kind = "blunt" }
+sweep = { angle = 150, kind = "blunt" }
+thrust = { angle = 24, kind = "blunt" }
+ram = { angle = 80, kind = "blunt" }
+rising_cut = { angle = 45, kind = "blunt" }
+return_cut = { angle = 80, kind = "blunt" }
+finale = { angle = 360, kind = "blunt" }
+
+# 身体加成缺省（用户 12-03「每个动作需要考虑到身体素质本身加成」）：
+# - 劈、杵：臂和腰腹的力量（压下去靠沉身）；扫、抡：腰腹、腿、臂的力量，范围最宽；
+# - 戳、点：臂的爆发；推、顶：腿和腰腹的力量（后脚蹬出去）；撩、拨：臂和腰腹的爆发。
+[family."棍".body]
+heavy_cleave = { muscles = ["arm", "core"], ability = "force", range = [0.8, 1.4] }
+sweep = { muscles = ["core", "legs", "arm"], ability = "force", range = [0.75, 1.4] }
+thrust = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+ram = { muscles = ["legs", "core"], ability = "force", range = [0.8, 1.4] }
+rising_cut = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+return_cut = { muscles = ["arm", "core"], ability = "burst", range = [0.8, 1.3] }
+finale = { muscles = ["core", "legs", "arm"], ability = "force", range = [0.75, 1.45] }
+
+
 # ── 拳掌族（拳脚动作族，orch 12-04，FIST-FAMILY-TASK.md）───────────────────────
 # 和上面 [fist] 的分工：[fist] 是拳掌书怎么出（书级 arm_rules、两臂两腿做功功率）；这里是拳掌卷能用哪些式型、
 # 每个式型用 PA 的哪段剪辑、按族的打击形状和身体加成。卷 family = "拳掌" 的式型认 form_types.toml 的 families

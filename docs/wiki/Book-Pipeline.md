@@ -56,6 +56,8 @@ python3 $FW/scripts/technique_card.py gen $BOOK --pa $PA      # 目录里的式�
 
 ## 6. 测试（排队，20–60 分钟）
 
+先在 Story 仓跑 `scripts/check_catalogs.sh`（几秒，离线查清单能不能被框架加载），过了再排队。
+
 ```sh
 nice -n 10 $kz test $C --with $PA --part gametest -- '-PgametestFilter=*:*<类名蛇形>_*'   # TaijiCardGameTest → *:*taiji_card_game_test_*
 ```

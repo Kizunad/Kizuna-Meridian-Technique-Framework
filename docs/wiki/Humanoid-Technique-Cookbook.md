@@ -56,6 +56,8 @@
 
 ## 11. 在 dev 容器验收
 
+排队之前先离线查一遍清单能不能被框架加载（几秒，不起服务器）。在 Story 仓跑 `scripts/check_catalogs.sh`；改了 Framework 就带上那棵编过的树：`scripts/check_catalogs.sh <Technique 树>`。清单有错时框架开服就拒，GameTest 一条都跑不到，排几个小时只换来一条错。12-10 车畔短打拳第三式的承接 `start_millis` 等于自己的起手时长（必须严格小于），就白跑了一趟整仓。这个脚本查不出物品、战利品、交易和语言键的错，那些仍归 GameTest。
+
 下例用流金剑主目录演示现成入口。派工时将 `content` 和 `pa` 换成对应工作树。其他依赖仓也有未合改动时，每棵树带一个 `--with "<工作树路径>"`，放在 Gradle 参数分隔符之前。
 
 ```sh

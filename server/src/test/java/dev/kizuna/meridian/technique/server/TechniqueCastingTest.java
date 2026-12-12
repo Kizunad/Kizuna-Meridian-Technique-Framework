@@ -19,6 +19,7 @@ import static org.junit.Assert.*;
 
 public class TechniqueCastingTest {
     private static final double TOLERANCE = 1e-9;
+    private static final double DAZED_TEMPO = 0.5;
     private static final long CAST_END = WARMUP + ACTIVE + RECOVERY;
     private static final long STARTED = 5000;
     private static final long LATE_EFFECT = WARMUP + ACTIVE + 50;
@@ -86,6 +87,24 @@ public class TechniqueCastingTest {
         List<String> ids = host.current().modifiers().stream().map(modifier -> modifier.id().value()).toList();
         assertTrue(ids.contains("meridian_technique:41/0"));
         assertTrue(ids.contains("meridian_technique:cast/41/0"));
+    }
+
+    @Test
+    public void dazedCasterStartsSlowerAndFreezesTheSlowerTempo() {
+        // 宿主给的状态倍率乘进身体速度：起手结束时刻往后推，倍率冻结进活动存档。
+        TechniqueDefinition definition = definition();
+        var plain = new MemoryHost(body(Shape.PAIRED));
+        var dazed = new MemoryHost(body(Shape.PAIRED));
+        var casting = new TechniqueCasting(registry(definition));
+
+        assertSuccess(casting.cast(plain, request(plain.current(), "plain")), CastPhase.WARMUP);
+        assertSuccess(casting.cast(dazed, request(dazed.current(), "dazed"), Long.MIN_VALUE, Optional::empty,
+                DAZED_TEMPO), CastPhase.WARMUP);
+
+        ActiveCast normal = TechniqueState.read(plain.current()).getActiveCast();
+        ActiveCast slowed = TechniqueState.read(dazed.current()).getActiveCast();
+        assertEquals(normal.getTempoMultiplier() * DAZED_TEMPO, slowed.getTempoMultiplier(), TOLERANCE);
+        assertTrue(slowed.getWarmupEndMillis() > normal.getWarmupEndMillis());
     }
 
     @Test

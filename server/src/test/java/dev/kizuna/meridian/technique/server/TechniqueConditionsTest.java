@@ -9,6 +9,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CasterCost;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ConditionProfile;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.DamageOverTime;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Daze;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HitPresentation;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryRoute;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Lingering;
@@ -22,6 +23,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Unit;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Winding;
 import java.util.List;
 import org.junit.Test;
 
@@ -51,6 +53,12 @@ public final class TechniqueConditionsTest {
     private static final double ONE_TIER_HP = 4;
     private static final long GAME_DAY_MILLIS = 1_200_000;
     private static final long SHORT_MILLIS = 1000;
+    private static final double DAZE_TEMPO = 0.8;
+    private static final double DAZE_SPREAD = 8;
+    private static final double DAZE_SWAY = 1.5;
+    private static final double WINDED_RECOVERY = 0.5;
+    private static final double DOUBLE = 2;
+    private static final double CRUSHING = 10;
 
     @Test
     public void strengthRoundTripsThroughTheEffectLevel() {
@@ -119,6 +127,16 @@ public final class TechniqueConditionsTest {
         assertInvalid(status(profile().clearPresentation().setImmobilize(true).build()));
         var noParticles = presentation().setParticleCount(0);
         assertInvalid(status(profile().setPresentation(noParticles).setImmobilize(true).build()));
+        assertValid(status(profile().setPresentation(presentation().setHeight(1)).setImmobilize(true).build()));
+        for (double height : new double[] {-0.1, 1.1, Double.NaN}) {
+            var misplaced = presentation().setHeight(height);
+            assertInvalid(status(profile().setPresentation(misplaced).setImmobilize(true).build()));
+        }
+        assertValid(status(profile().setPresentation(presentation().setForward(2)).setImmobilize(true).build()));
+        for (double forward : new double[] {-0.1, 2.1, Double.NaN}) {
+            var misplaced = presentation().setForward(forward);
+            assertInvalid(status(profile().setPresentation(misplaced).setImmobilize(true).build()));
+        }
         var atCaster = presentation().setSound(presentation().getSound().toBuilder().setAnchor(SoundAnchor.CASTER));
         assertInvalid(status(profile().setPresentation(atCaster).setImmobilize(true).build()));
         var buff = ConditionProfile.newBuilder().setMovementSpeedMultiplier(1).setMaxStacks(1).build();
@@ -299,6 +317,45 @@ public final class TechniqueConditionsTest {
                 .setMinimum(quantity(minimum, Unit.RATIO))
                 .setMaximum(quantity(MAXIMUM, Unit.RATIO))
                 .build();
+    }
+
+    @Test
+    public void dazeAndWindingMustBeHarmfulNonStackingAndInRange() {
+        // 合法的眩晕、岔气能过；叠层、增益、倍率出界、角度超封顶都拒。
+        assertValid(status(profile().setDaze(daze()).build()));
+        assertValid(status(profile().setWinding(winding()).build()));
+        assertInvalid(status(profile().setDaze(daze()).setMaxStacks(THREE_STACKS).build()));
+        assertInvalid(status(profile().setWinding(winding()).setHarmful(false).clearPresentation().build()));
+        assertInvalid(status(profile().setDaze(daze().setTempoMultiplier(1)).build()));
+        assertInvalid(status(profile().setDaze(daze().setTempoMultiplier(0)).build()));
+        assertInvalid(status(profile().setDaze(daze().setAimSpreadDegrees(31)).build()));
+        assertInvalid(status(profile().setDaze(daze().setViewSwayDegrees(6)).build()));
+        assertInvalid(status(profile().setWinding(winding().setRecoveryMultiplier(1)).build()));
+    }
+
+    @Test
+    public void dazeAndWindingScaleWithStrengthAndStopAtTheirCaps() {
+        // 强度 1 取声明值；翻倍更重；再重也停在下限或封顶。
+        Daze daze = daze().build();
+        assertEquals(DAZE_TEMPO, TechniqueConditions.dazeTempo(daze, 1), EXACT);
+        assertEquals(1 - (1 - DAZE_TEMPO) * DOUBLE, TechniqueConditions.dazeTempo(daze, DOUBLE), EXACT);
+        assertEquals(TechniqueConditions.MIN_DAZE_TEMPO, TechniqueConditions.dazeTempo(daze, CRUSHING), EXACT);
+        assertEquals(DAZE_SPREAD * DOUBLE, TechniqueConditions.aimSpreadDegrees(daze, DOUBLE), EXACT);
+        assertEquals(30, TechniqueConditions.aimSpreadDegrees(daze, CRUSHING), EXACT);
+        assertEquals(5, TechniqueConditions.viewSwayDegrees(daze, CRUSHING), EXACT);
+        Winding winding = winding().build();
+        assertEquals(WINDED_RECOVERY, TechniqueConditions.windedRecovery(winding, 1), EXACT);
+        assertEquals(TechniqueConditions.MIN_WINDED_RECOVERY,
+                TechniqueConditions.windedRecovery(winding, CRUSHING), EXACT);
+    }
+
+    private static Daze.Builder daze() {
+        return Daze.newBuilder().setTempoMultiplier(DAZE_TEMPO).setAimSpreadDegrees(DAZE_SPREAD)
+                .setViewSwayDegrees(DAZE_SWAY);
+    }
+
+    private static Winding.Builder winding() {
+        return Winding.newBuilder().setInterruptsBreathing(true).setRecoveryMultiplier(WINDED_RECOVERY);
     }
 
     private static ConditionProfile.Builder profile() {

@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.technique.fabric.mixin;
 
+import dev.kizuna.meridian.technique.fabric.client.TechniqueDazeSwayClient;
 import dev.kizuna.meridian.technique.fabric.client.TechniqueImpactFeel;
 import net.minecraft.client.Camera;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,8 +21,8 @@ public abstract class TechniqueCameraFeelMixin {
     @Inject(method = "alignWithEntity", at = @At("TAIL"))
     private void meridian$shake(float partialTicks, CallbackInfo callback) {
         // 镜头已经按实体摆好位置，这里只在朝向上叠一小段衰减的摆动。
-        float yaw = TechniqueImpactFeel.yawOffset(partialTicks);
-        float pitch = TechniqueImpactFeel.pitchOffset(partialTicks);
+        float yaw = TechniqueImpactFeel.yawOffset(partialTicks) + TechniqueDazeSwayClient.yawOffset(partialTicks);
+        float pitch = TechniqueImpactFeel.pitchOffset(partialTicks) + TechniqueDazeSwayClient.pitchOffset(partialTicks);
         if (yaw != 0 || pitch != 0) {
             setRotation(yRot() + yaw, xRot() + pitch);
         }

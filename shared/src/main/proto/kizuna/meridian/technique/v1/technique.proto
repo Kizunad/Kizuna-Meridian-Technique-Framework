@@ -331,11 +331,26 @@ message ConditionProfile {
   int64 interval_millis = 9; // 结算间隔 [250, 60000]；带持续伤害或冰冻画面时必填，其余必须为 0
   Lingering lingering = 10; // 内伤、慢毒：不按时消失，分路分档，静养或医治才减
   HitPresentation presentation = 11; // 必填：命中挂上（含叠层、加档）当刻在目标处的粒子和声音；各状态各挑各的，不借别的状态的
+  Daze daze = 12; // 眩晕（头部挨重击）：出式变慢、NPC 出手偏、本人视角轻晃
+  Winding winding = 13; // 岔气（躯干挨重击）：打断运功吐纳、耐力和内息回复变慢
+}
+// 眩晕：数值都是强度 1 时的取值，强度越高越重，各有封顶。只能是有害、不叠层（max_stacks 1，再中取长）。
+message Daze {
+  double tempo_multiplier = 1; // (0, 1)；出式速度倍率，起手、出手、收势一起放慢；强度高时最慢到 0.4
+  double aim_spread_degrees = 2; // [0, 30]；NPC 出手方向随机偏开的最大角度，封顶 30
+  double view_sway_degrees = 3; // [0, 5]；本人视角轻晃的最大角度，封顶 5；客户端设置里可关，关了其余照旧
+}
+// 岔气：数值都是强度 1 时的取值。只能是有害、不叠层（max_stacks 1，再中取长）。
+message Winding {
+  bool interrupts_breathing = 1; // 挂上（含刷新）当刻打断运功和吐纳，走人体现有的打断提示
+  double recovery_multiplier = 2; // (0, 1)；耐力、内息回复倍率；强度高时最低到 0.2
 }// 状态的命中表现：命中挂上当刻在目标处播一次，附近玩家都看得见、听得见。
 message HitPresentation {
   string particle_id = 1; // 原版简单粒子 ID，必填
   int32 particle_count = 2; // [1, 32]
   SoundCue sound = 3; // 必填，锚点写 TARGET
+  optional double height = 4; // [0, 1]，粒子出在目标身高的几成处（1 = 头顶）；不写 = 身体正中
+  optional double forward = 5; // [0, 2]，粒子出在面朝方向多远，单位是目标身宽（0.75 = 嘴边）；不写 = 不往前
 }
 
 // 缠身的伤势（用户 12-03：内伤是抽象状态，记伤在哪一路、几档；行医把脉读它，汤药、针灸调减轻）。

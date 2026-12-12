@@ -1,4 +1,4 @@
-# 通用效果库：功法框架自带的六个通用状态。量产流水线的式卡只引用这里（和其它模组状态文件）登记过的 ID。
+# 通用效果库：功法框架自带的八个通用状态。量产流水线的式卡只引用这里（和其它模组状态文件）登记过的 ID。
 # 数值都是强度 1 时的取值；命中挂状态的 strength 和施放者身体加成再乘上去。字段含义见 technique.proto 的 ConditionProfile。
 
 # 点穴：定身，不能走、跳、起功法、原版近战。不叠，再点取长。
@@ -129,5 +129,44 @@ statuses {
       rest_millis_per_tier: 1200000
       hp_per_tier: 4
     }
+  }
+}
+
+# 眩晕：头挨了重的一下。出式慢两成，NPC 出手往旁边偏，本人视角轻晃（客户端可关）。不叠，再中取长。
+statuses {
+  id: "meridian_technique:dazed"
+  duration_millis: 3000
+  color_rgb: 0xE0B040
+  condition {
+    # 命中表现：耳朵里嗡一声细响，头顶绕出几颗金星。
+    presentation {
+      particle_id: "meridian_technique:daze_stars"
+      particle_count: 5
+      height: 1
+      sound { sound_id: "minecraft:block.bell.use" pitch { value: 1.7 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    max_stacks: 1
+    daze { tempo_multiplier: 0.8 aim_spread_degrees: 8 view_sway_degrees: 1.5 }
+  }
+}
+
+# 岔气：躯干挨了重的一下，一口气没接上。打断运功吐纳，耐力、内息回得只剩一半。不叠，再中取长。
+statuses {
+  id: "meridian_technique:winded"
+  duration_millis: 4000
+  color_rgb: 0x9FB4C8
+  condition {
+    # 命中表现：被打得一呛，嘴边散出几缕乱气。
+    presentation {
+      particle_id: "meridian_technique:winded_breath"
+      particle_count: 4
+      height: 0.8
+      forward: 0.75
+      sound { sound_id: "minecraft:entity.player.hurt_drown" pitch { value: 1.1 unit: RATIO } anchor: TARGET }
+    }
+    harmful: true
+    max_stacks: 1
+    winding { interrupts_breathing: true recovery_multiplier: 0.5 }
   }
 }

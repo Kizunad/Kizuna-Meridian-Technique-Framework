@@ -35,5 +35,9 @@
   "death.attack.meridian_technique.poison": "%1$s 毒发身亡",
   "death.attack.meridian_technique.poison.player": "%1$s 在与 %2$s 相斗时毒发身亡",
   "death.attack.meridian_technique.slow_poison": "%1$s 积毒难返，终于倒下",
-  "death.attack.meridian_technique.slow_poison.player": "%1$s 中了 %2$s 的慢毒，积毒难返"
+  "death.attack.meridian_technique.slow_poison.player": "%1$s 中了 %2$s 的慢毒，积毒难返",
+  "effect.meridian_technique.dazed": "眩晕",
+  "effect.meridian_technique.dazed.description": "头上挨了重击，眼前轻轻发晃，出招变慢。过一会儿自己就好。",
+  "effect.meridian_technique.winded": "岔气",
+  "effect.meridian_technique.winded.description": "胸腹挨了重击，一口气没接上，运功吐纳被打断，体力和内息恢复慢。过会儿自己就好。"
 }

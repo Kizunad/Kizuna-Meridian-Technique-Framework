@@ -35,5 +35,9 @@
   "death.attack.meridian_technique.poison": "%1$s succumbed to poison",
   "death.attack.meridian_technique.poison.player": "%1$s succumbed to poison while fighting %2$s",
   "death.attack.meridian_technique.slow_poison": "%1$s succumbed to a lingering poison",
-  "death.attack.meridian_technique.slow_poison.player": "%1$s succumbed to %2$s's lingering poison"
+  "death.attack.meridian_technique.slow_poison.player": "%1$s succumbed to %2$s's lingering poison",
+  "effect.meridian_technique.dazed": "Dazed",
+  "effect.meridian_technique.dazed.description": "A heavy hit to the head leaves your vision swaying and your strikes slow. Wears off on its own shortly.",
+  "effect.meridian_technique.winded": "Winded",
+  "effect.meridian_technique.winded.description": "A hard torso hit knocks the wind out of you, halting meditation and slowing stamina and qi recovery. Fades on its own."
 }

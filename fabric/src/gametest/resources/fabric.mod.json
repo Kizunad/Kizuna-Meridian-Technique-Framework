@@ -28,6 +28,7 @@
       "dev.kizuna.meridian.technique.fabric.world.TechniqueHitFeelGameTest",
       "dev.kizuna.meridian.technique.fabric.TechniqueCodexGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictionGameTest",
+      "dev.kizuna.meridian.technique.fabric.world.TechniqueDazeWindingGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueLingeringGameTest"
     ],
     "meridian_technique_addon_cost": [

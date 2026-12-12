@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ConditionProfile;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StatusBenefit;
 import dev.kizuna.meridian.technique.server.TechniqueStatusFiles;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +14,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import javax.imageio.ImageIO;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -23,6 +26,10 @@ import static org.junit.Assert.assertTrue;
 public final class TechniqueStatusAssetsTest {
     private static final String STATUSES = "/data/meridian_technique/statuses.txtpb";
     private static final String ICONS = "/assets/meridian_technique/textures/mob_effect/";
+    private static final String SPRITES = "/assets/meridian_technique/textures/particle/";
+    private static final List<String> OWN_SPRITES = List.of("daze_stars_0", "daze_stars_1", "daze_stars_2",
+            "daze_stars_3", "winded_breath_0", "winded_breath_1", "winded_breath_2");
+    private static final int ALPHA_SHIFT = 24;
     private static final List<String> LANGS = List.of("zh_cn", "en_us");
 
     @Test
@@ -68,6 +75,19 @@ public final class TechniqueStatusAssetsTest {
             }
         }
         assertEquals("每个通用状态都应有命中表现", statuses().size(), particles.size());
+    }
+
+    @Test
+    public void ownParticleSpritesHaveTransparentCorners() throws IOException {
+        // 自己画的粒子贴图四角必须全透明；底色填实了，游戏里会是一块方片。
+        for (String sprite : OWN_SPRITES) {
+            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes(SPRITES + sprite + ".png")));
+            int right = image.getWidth() - 1;
+            int bottom = image.getHeight() - 1;
+            int corners = image.getRGB(0, 0) | image.getRGB(right, 0) | image.getRGB(0, bottom)
+                    | image.getRGB(right, bottom);
+            assertEquals("粒子贴图底色不透明 " + sprite, 0, corners >>> ALPHA_SHIFT);
+        }
     }
 
     private static List<StatusBenefit> statuses() throws IOException {

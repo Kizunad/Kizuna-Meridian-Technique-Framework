@@ -46,6 +46,7 @@ import java.util.function.Consumer;
 import java.util.function.BiPredicate;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 /** 服务端主线程使用的功法服务；状态和世界副作用仍归实体宿主。 */
@@ -87,6 +88,7 @@ public final class TechniqueService {
     private TechniqueEffectHandler effectHandler;
     private final List<BiPredicate<UUID, CastRequest>> castGuards = new ArrayList<>();
     private final List<BiFunction<UUID, CastRequest, Optional<String>>> castChecks = new ArrayList<>();
+    private final List<ToDoubleFunction<UUID>> castTempos = new ArrayList<>();
 
     public TechniqueService(TechniqueRegistry registry, TechniqueHostDirectory hosts) {
         // 服务只持有不可变目录和宿主发现器，身体状态始终从宿主读取。
@@ -383,7 +385,7 @@ public final class TechniqueService {
             delayedEffectCheck = () -> checkCastEffects(entityUuid, request);
         }
         CastOutcome outcome = casting.cast(host, request, staggeredUntil(entityUuid),
-                delayedEffectCheck);
+                delayedEffectCheck, afflictionTempo(entityUuid));
         if (success(outcome)) {
             Session registered = register(entityUuid, host);
             if (registered != null && registered.terminationOutcome != null
@@ -428,6 +430,23 @@ public final class TechniqueService {
     public void addCastCheck(BiFunction<UUID, CastRequest, Optional<String>> check) {
         // 内容宿主在扣费前检查瞬时世界条件，拒绝原因原样返回；已起手的同身份重试不重验。
         castChecks.add(Objects.requireNonNull(check));
+    }
+
+    public void addCastTempo(ToDoubleFunction<UUID> tempo) {
+        // 内容宿主登记身上状态对出式快慢的影响（眩晕放慢），起手时乘进身体速度并冻结进活动存档。
+        castTempos.add(Objects.requireNonNull(tempo));
+    }
+
+    private double afflictionTempo(UUID entityUuid) {
+        // 各宿主给的倍率相乘；非法值按没有影响处理，不让一个坏宿主卡死起手。
+        double tempo = TechniqueTempo.UNHINDERED;
+        for (var source : castTempos) {
+            double factor = source.applyAsDouble(entityUuid);
+            if (Double.isFinite(factor) && factor > 0) {
+                tempo *= factor;
+            }
+        }
+        return tempo;
     }
 
     public boolean exertLeap(UUID entityUuid, TechniqueDefinition definition, LeapProfile leap, String requestId) {

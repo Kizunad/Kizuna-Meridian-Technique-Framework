@@ -21,6 +21,8 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueSplashDrops;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStaggers;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueDazeWinding;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusParticles;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTissueEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
@@ -151,6 +153,7 @@ public final class TechniqueFabric implements ModInitializer {
         catalogs = TechniqueCatalogDiscovery.prepare(resources::registry);
         TechniqueCodex.register();
         TechniqueScrollItems.register(new TechniqueScrollCatalog(catalogs.earlySources()));
+        TechniqueStatusParticles.register();
         TechniqueStatusDiscovery.register();
         TechniqueStatusBenefits.register(catalogs.earlySources());
         TechniqueStatusBenefits.verifyReferences(catalogs.earlySources());
@@ -224,6 +227,7 @@ public final class TechniqueFabric implements ModInitializer {
         TechniqueAimAssist.start();
         created.addSoundListener(TechniqueSounds.listener(server));
         created.addCastCheck((entityUuid, request) -> TechniqueAfflictions.castRejection(server, entityUuid));
+        created.addCastTempo(entityUuid -> TechniqueDazeWinding.castTempo(server, entityUuid));
         created.setEffectHandler(event -> {
             var intent = event.intent();
             if (intent.hasStatusBenefit() && intent.getStatusBenefit().hasWeaponHeat()) {

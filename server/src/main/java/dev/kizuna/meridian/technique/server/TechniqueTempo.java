@@ -14,6 +14,8 @@ import java.math.RoundingMode;
 /** 施放时序使用的组织动作速度；只读取起手快照，不持有身体状态。 */
 public final class TechniqueTempo {
     private static final double IDENTITY = 1.0;
+    /** 身上没有拖慢出式的状态（眩晕之类）时乘进起手倍率的值。 */
+    public static final double UNHINDERED = IDENTITY;
 
     private TechniqueTempo() {
         // 时序缩放是纯计算，不保存跨施放游标。

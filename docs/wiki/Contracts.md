@@ -835,7 +835,7 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 
 `StatusBenefit.condition`（`ConditionProfile`）是第五种状态能力，和跃步、组织、普通、热兵恰有一种。它描述点穴、减速、冰冻、中毒、内伤和属性增益：`movement_speed_multiplier` 是强度 1 时的移速倍率，`immobilize` 定身，`frost` 结霜画面，`damage_over_time` 每隔 `interval_millis` 造成一笔伤害，`attributes` 是按强度线性放大的原版属性修正，`max_stacks` 定叠层，`cure_item_tags` 定解法，`lingering` 声明缠身伤势（见下节）。
 
-有害状态必须写 `presentation`（`HitPresentation`）：命中挂上（含叠层、加档）当刻在目标处播一次的原版简单粒子 `particle_id`、粒子数 `particle_count`（[1, 32]）和锚在目标处（`TARGET`）的声音 `sound`，附近玩家都看得见、听得见。每个状态各挑各的，不借别的状态的粒子、声音、图标、伤害类型；状态描述写在语言文件 `effect.<命名空间>.<路径>.description`。框架自带六个状态的这些资产由 `TechniqueStatusAssetsTest` 查重。增益状态可以不写命中表现。
+有害状态必须写 `presentation`（`HitPresentation`）：命中挂上（含叠层、加档）当刻在目标处播一次的原版简单粒子 `particle_id`、粒子数 `particle_count`（[1, 32]）、可选的高度 `height`（目标身高的几成，[0, 1]，不写 = 身体正中）、可选的 `forward`（往面朝方向出多远，单位是目标身宽，[0, 2]，不写 = 不往前）和锚在目标处（`TARGET`）的声音 `sound`，附近玩家都看得见、听得见。每个状态各挑各的，不借别的状态的粒子、声音、图标、伤害类型；状态描述写在语言文件 `effect.<命名空间>.<路径>.description`。框架自带各状态的这些资产由 `TechniqueStatusAssetsTest` 查重。增益状态可以不写命中表现。
 
 通用状态有两处来源：目录里的 `status_benefit`，和模组 `fabric.mod.json` 自定义键 `meridian_technique:statuses` 列出的 `StatusRegistry` 文本 protobuf。数据文件只收 `condition`，在目录之前登记。`reference: true` 的 `StatusBenefit` 是引用，只写 `id`（可带 `duration_millis`），指向已登记的同名状态；启动时核对，找不到就拒绝启动。
 
@@ -899,3 +899,27 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 - 兵器牵制钉住的部位（`TechniqueWeaponBinds`）优先于落点。
 - 部位闪：`HitFeel.part_group=12` 带这一击落中的组（没走落点为空），打中高度取该组在碰撞箱上的中段
   （`TechniquePartBands`）。客户端在那一组外面描框约 0.2 秒，和打中粒子同一个开关，不出文字。
+
+## 眩晕与岔气（落点的后果）
+
+- 数据：`ConditionProfile.daze=12`（`Daze`）、`ConditionProfile.winding=13`（`Winding`）。两者都只能写在有害、
+  `max_stacks` 为 1 的状态上：再中取强度大、时长长的那个，不无限叠。强度照通用状态的规则（等级 + 1 = 强度 ÷ 0.05）。
+  - `Daze.tempo_multiplier`：强度 1 时出式速度倍数，(0, 1)；实际 `max(0.4, 1 − (1 − m) × 强度)`。
+  - `Daze.aim_spread_degrees`：强度 1 时 NPC 出手朝向的最大偏角，[0, 30]；实际 `min(30, d × 强度)`。
+  - `Daze.view_sway_degrees`：强度 1 时本人视角晃动幅度，[0, 5]；实际 `min(5, d × 强度)`。
+  - `Winding.interrupts_breathing`：挂上（含刷新）当刻发打断运功的事件。
+  - `Winding.recovery_multiplier`：强度 1 时耐力、内息回复倍数，(0, 1)；实际 `max(0.2, 1 − (1 − r) × 强度)`。
+- 功法框架自带 `meridian_technique:dazed`（3 秒；出式 0.8、偏角 8 度、晃 1.5 度）和 `meridian_technique:winded`
+  （4 秒；打断运功、回复 0.5）。各有自己的图标、粒子（`daze_stars`、`winded_breath`）和声音。
+- 本库自己做的：
+  - 出式变慢：起手时 `TechniqueService.addCastTempo` 登记的各项相乘，再乘身体的出手节拍，冻结进
+    `ActiveCast.tempo_multiplier`，整式各段一起变慢。框架登记的一项读施放者身上的眩晕。
+  - NPC 出手偏：兵器击挑目标时，没冻结朝向的一击在实时朝向左右偏角以内随机偏开；玩家自己瞄，不偏。
+  - 视角晃动：客户端开关 `daze_sway`（`config/meridian-technique-feel.toml`，默认开）。关掉只是不晃，变慢、偏、
+    回复变慢照常。
+- 给别的附属的入口 `TechniqueDazeWinding`（`dev.kizuna.meridian.technique.fabric.world`）：
+  - `castTempo(LivingEntity)`、`aimSpreadDegrees(LivingEntity)`、`recoveryMultiplier(LivingEntity)`：身上多个时
+    取最慢、最偏、压得最狠的；没有时为 1、0、1。
+  - `WINDED` 事件（服务端）：岔气挂上时发，人体附属据此打断运功和吐纳，用已有的打断提示。
+- 谁挂：伤害宿主按落点结果挂（头部组挨重击挂眩晕，躯干组挨重击挂岔气），强度、时长按这一下的伤害占比 ×
+  施放者身体加成 ÷ 目标该部位当下能力，夹在上限内。本库只提供状态和入口。

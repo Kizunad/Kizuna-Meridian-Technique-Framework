@@ -38,6 +38,9 @@ public record TechniqueFeelSettings(boolean hitParticles, boolean blood, boolean
 
             # 辅助瞄准：一击按原规则没打到人时，把准星附近的一个人吸过来。进世界时发给服务端。
             aim_assist = true
+
+            # 眩晕时视角要不要轻轻晃。关掉只是不晃，眩晕别的后果照旧。
+            daze_sway = true
             """;
 
     public static TechniqueFeelSettings load() {

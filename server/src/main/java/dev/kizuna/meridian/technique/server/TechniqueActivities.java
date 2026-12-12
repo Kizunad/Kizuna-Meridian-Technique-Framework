@@ -32,11 +32,17 @@ final class TechniqueActivities {
 
     record Start(BodySnapshot body, TechniqueDefinition definition, CastRequest request,
                  TechniqueProgress progress, CastBinding selection,
-                 TechniqueAddonCostPayers addonCostPayers) {
+                 TechniqueAddonCostPayers addonCostPayers, double afflictionTempo) {
         Start(BodySnapshot body, TechniqueDefinition definition, CastRequest request,
               TechniqueProgress progress, CastBinding selection) {
             // 既有直接活动测试不含附属费用，使用空支付方索引。
             this(body, definition, request, progress, selection, TechniqueAddonCostPayers.empty());
+        }
+
+        Start(BodySnapshot body, TechniqueDefinition definition, CastRequest request,
+              TechniqueProgress progress, CastBinding selection, TechniqueAddonCostPayers addonCostPayers) {
+            // 身上没有拖慢出式的状态时按身体速度原样起手。
+            this(body, definition, request, progress, selection, addonCostPayers, TechniqueTempo.UNHINDERED);
         }
 
         TechniqueBinding binding() {
@@ -267,7 +273,7 @@ final class TechniqueActivities {
         long started = body.settledAt().elapsedMillis();
         CastPhases phases = start.definition().getPhases();
         long clipStart = start.selection().entry().clipStart();
-        double tempo = TechniqueTempo.multiplier(body, start.binding().getSlotsList());
+        double tempo = TechniqueTempo.multiplier(body, start.binding().getSlotsList()) * start.afflictionTempo();
         long warmupMillis = remainingWarmup(phases.getWarmupMillis(), clipStart);
         long warmupEnd = addTime(started, TechniqueTempo.scale(warmupMillis, tempo));
         if (TechniqueSustained.enabled(start.definition())) {

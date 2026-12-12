@@ -9,6 +9,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BodyScaling;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BoundSlot;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CasterCost;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ConditionProfile;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Daze;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HitPresentation;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryRoute;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Lingering;
@@ -17,6 +18,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundAnchor;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.PartRoute;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StatusAttribute;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StatusAttributeOperation;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Winding;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueSlot;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Unit;
@@ -42,6 +44,7 @@ public final class TechniqueConditions {
     public static final double IDENTITY = 1;
     private static final int MAX_STACKS = 8;
     private static final int MAX_PARTICLES = 32;
+    private static final double MAX_PARTICLE_FORWARD = 2;
     private static final int MAX_ATTRIBUTES = 8;
     private static final int MAX_TARGET_STATUSES = 4;
     private static final int MAX_CURE_TAGS = 8;
@@ -59,6 +62,12 @@ public final class TechniqueConditions {
     /** 浮点误差：恰好满一档的 HP 不该算成两档。 */
     private static final double TIER_EPSILON = 1e-9;
     private static final int MAX_SCALING_SLOTS = 8;
+    /** 眩晕把出式放慢到的最低倍率：再重也还能出手。 */
+    public static final double MIN_DAZE_TEMPO = 0.4;
+    /** 岔气把回复压到的最低倍率：再重也还在喘。 */
+    public static final double MIN_WINDED_RECOVERY = 0.2;
+    private static final double MAX_AIM_SPREAD_DEGREES = 30;
+    private static final double MAX_VIEW_SWAY_DEGREES = 5;
 
     private TechniqueConditions() {
         // 只有静态校验和换算，不保存实体或身体状态。
@@ -94,12 +103,41 @@ public final class TechniqueConditions {
         }
         require(profile.getHarmful() || profile.getCureItemTagsCount() == 0, path + ".cure_item_tags",
                 "增益状态不写解法");
+        if (profile.hasDaze()) {
+            validateDaze(profile, path + ".daze");
+        }
+        if (profile.hasWinding()) {
+            validateWinding(profile, path + ".winding");
+        }
         require(hasAbility(profile), path, "至少要有一种能力");
         require(!profile.getHarmful() || profile.hasPresentation(), path + ".presentation",
                 "有害状态要有自己的命中粒子和声音");
         if (profile.hasPresentation()) {
             validatePresentation(profile.getPresentation(), path + ".presentation");
         }
+    }
+
+    private static void validateDaze(ConditionProfile profile, String path) {
+        // 眩晕只能有害、不叠层；出式倍率在 (0, 1)，两个角度在各自封顶以内。
+        require(profile.getHarmful() && profile.getMaxStacks() == 1, path, "眩晕必须有害、max_stacks 为 1");
+        Daze daze = profile.getDaze();
+        double tempo = daze.getTempoMultiplier();
+        require(Double.isFinite(tempo) && tempo > 0 && tempo < IDENTITY, path + ".tempo_multiplier",
+                "出式倍率在 (0, 1)");
+        double spread = daze.getAimSpreadDegrees();
+        require(Double.isFinite(spread) && spread >= 0 && spread <= MAX_AIM_SPREAD_DEGREES,
+                path + ".aim_spread_degrees", "出手偏角在 [0, 30]");
+        double sway = daze.getViewSwayDegrees();
+        require(Double.isFinite(sway) && sway >= 0 && sway <= MAX_VIEW_SWAY_DEGREES,
+                path + ".view_sway_degrees", "视角轻晃在 [0, 5]");
+    }
+
+    private static void validateWinding(ConditionProfile profile, String path) {
+        // 岔气只能有害、不叠层；回复倍率在 (0, 1)。
+        require(profile.getHarmful() && profile.getMaxStacks() == 1, path, "岔气必须有害、max_stacks 为 1");
+        double recovery = profile.getWinding().getRecoveryMultiplier();
+        require(Double.isFinite(recovery) && recovery > 0 && recovery < IDENTITY,
+                path + ".recovery_multiplier", "回复倍率在 (0, 1)");
     }
 
     private static void validatePulse(ConditionProfile profile, String path) {
@@ -199,6 +237,11 @@ public final class TechniqueConditions {
         id(presentation.getParticleId(), path + ".particle_id");
         int count = presentation.getParticleCount();
         require(count >= 1 && count <= MAX_PARTICLES, path + ".particle_count", "粒子数在 [1, 32]");
+        require(!presentation.hasHeight() || presentation.getHeight() >= 0 && presentation.getHeight() <= 1,
+                path + ".height", "粒子高度是身高的几成，在 [0, 1]");
+        require(!presentation.hasForward() || presentation.getForward() >= 0
+                        && presentation.getForward() <= MAX_PARTICLE_FORWARD,
+                path + ".forward", "粒子往前出的距离是身宽的几倍，在 [0, " + MAX_PARTICLE_FORWARD + "]");
         require(presentation.hasSound(), path + ".sound", "命中声音必填");
         TechniqueSoundCues.validate(presentation.getSound(), path + ".sound");
         require(presentation.getSound().getAnchor() == SoundAnchor.TARGET, path + ".sound.anchor",
@@ -208,7 +251,8 @@ public final class TechniqueConditions {
     private static boolean hasAbility(ConditionProfile profile) {
         // 一个什么都不做的状态多半是写漏了字段。
         return profile.hasMovementSpeedMultiplier() || profile.getImmobilize() || profile.getFrost()
-                || profile.hasDamageOverTime() || profile.getAttributesCount() > 0;
+                || profile.hasDamageOverTime() || profile.getAttributesCount() > 0
+                || profile.hasDaze() || profile.hasWinding();
     }
 
     private static void validateAttributes(List<StatusAttribute> attributes, String path) {
@@ -369,6 +413,26 @@ public final class TechniqueConditions {
         }
         double slowdown = (IDENTITY - profile.getMovementSpeedMultiplier()) * strength;
         return Math.max(0, Math.min(IDENTITY, IDENTITY - slowdown));
+    }
+
+    public static double dazeTempo(Daze daze, double strength) {
+        // 强度 1 取声明倍率，越重越慢，最慢到 MIN_DAZE_TEMPO。
+        return Math.max(MIN_DAZE_TEMPO, IDENTITY - (IDENTITY - daze.getTempoMultiplier()) * strength);
+    }
+
+    public static double aimSpreadDegrees(Daze daze, double strength) {
+        // 按强度线性放大，封顶 30 度。
+        return Math.min(MAX_AIM_SPREAD_DEGREES, daze.getAimSpreadDegrees() * strength);
+    }
+
+    public static double viewSwayDegrees(Daze daze, double strength) {
+        // 按强度线性放大，封顶 5 度。
+        return Math.min(MAX_VIEW_SWAY_DEGREES, daze.getViewSwayDegrees() * strength);
+    }
+
+    public static double windedRecovery(Winding winding, double strength) {
+        // 强度 1 取声明倍率，越重回得越慢，最低到 MIN_WINDED_RECOVERY。
+        return Math.max(MIN_WINDED_RECOVERY, IDENTITY - (IDENTITY - winding.getRecoveryMultiplier()) * strength);
     }
 
     private static void require(boolean satisfied, String path, String message) {

@@ -28,6 +28,8 @@ public final class TechniqueScrollClient implements ClientModInitializer {
         TechniqueHitFeelClient.initialize();
         TechniqueStudyToast.initialize();
         TechniqueAimAssistClient.initialize();
+        TechniqueDazeSwayClient.initialize();
+        TechniqueStatusParticlesClient.initialize();
         TechniqueCastStatusClient.initialize();
         TechniqueVolumeSourcesClient.initialize();
         LEARNED.register(scroll -> Minecraft.getInstance().gui.setScreen(new TechniqueScrollScreen(scroll)));

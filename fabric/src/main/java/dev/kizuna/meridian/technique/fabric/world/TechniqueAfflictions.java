@@ -41,6 +41,12 @@ public final class TechniqueAfflictions {
     private static final double CERTAIN = 1;
     private static final long MILLIS_PER_TICK = 50;
     private static final double PARTICLE_SPREAD = 0.3;
+    /** 指定了高度的粒子上下只散这么开，免得头顶的落到脚边。 */
+    private static final double PINNED_HEIGHT_SPREAD = 0.08;
+    /** 指定了高度的粒子左右散这么开：绕着头，不飘到肩外。 */
+    private static final double PINNED_SIDE_SPREAD = 0.2;
+    /** 出在脸前的粒子左右只散这么开，免得散回脑后。 */
+    private static final double FACING_SPREAD = 0.08;
     private static final double PARTICLE_SPEED = 0.02;
     private static final String IMMOBILIZED_REASON = "动弹不得";
     /** 满档提示同一人最多隔这么多刻发一次：30 秒。 */
@@ -193,10 +199,26 @@ public final class TechniqueAfflictions {
         }
         var type = BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(presentation.getParticleId()));
         if (type instanceof SimpleParticleType particle) {
-            Vec3 center = target.getBoundingBox().getCenter();
-            world.sendParticles(particle, center.x, center.y, center.z, presentation.getParticleCount(),
-                    PARTICLE_SPREAD, PARTICLE_SPREAD, PARTICLE_SPREAD, PARTICLE_SPEED);
+            Vec3 at = particleOrigin(target, presentation);
+            double side = PARTICLE_SPREAD;
+            if (presentation.hasForward()) {
+                side = FACING_SPREAD;
+            } else if (presentation.hasHeight()) {
+                side = PINNED_SIDE_SPREAD;
+            }
+            double rise = presentation.hasHeight() ? PINNED_HEIGHT_SPREAD : PARTICLE_SPREAD;
+            world.sendParticles(particle, at.x, at.y, at.z, presentation.getParticleCount(), side, rise, side,
+                    PARTICLE_SPEED);
         }
+    }
+
+    static Vec3 particleOrigin(LivingEntity target, HitPresentation presentation) {
+        // 缺省出在身体正中；写了高度按身高取，写了往前就顺着头的朝向挪出去（只看左右转头，低头仰头不算）。
+        Vec3 center = target.getBoundingBox().getCenter();
+        double y = presentation.hasHeight() ? target.getY(presentation.getHeight()) : center.y;
+        Vec3 facing = Vec3.directionFromRotation(0, target.getYHeadRot());
+        return new Vec3(center.x, y, center.z)
+                .add(facing.scale(presentation.getForward() * target.getBbWidth()));
     }
 
     public static void apply(LivingEntity target, TargetStatus status, double bodyScale) {
@@ -232,6 +254,7 @@ public final class TechniqueAfflictions {
             if (condition.status().getCondition().getImmobilize()) {
                 halt(target);
             }
+            TechniqueDazeWinding.applied(target, condition);
         }
     }
 

@@ -176,7 +176,9 @@ public final class TechniqueWorldEffects {
 
     private List<LivingEntity> facingCandidates(WeaponStrike strike, CastHits hits) {
         // 本次施放钉过目标或走过定距短移的，扇区沿当时冻结的朝向；查钉的一击只留下原目标。
-        List<LivingEntity> inSector = TechniqueWorldTargets.candidates(actor, strike, hostile, hits.facing);
+        // 没冻结朝向时，眩晕的 NPC 这一击朝向随机偏开（偏角随眩晕强度，有封顶）。
+        Float facing = hits.facing != null ? hits.facing : TechniqueDazeWinding.dazedFacing(actor);
+        List<LivingEntity> inSector = TechniqueWorldTargets.candidates(actor, strike, hostile, facing);
         if (!strike.hasPinnedDrift()) {
             return inSector;
         }

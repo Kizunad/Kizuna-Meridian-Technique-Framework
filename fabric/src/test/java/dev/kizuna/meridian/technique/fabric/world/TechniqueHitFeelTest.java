@@ -16,4 +16,13 @@ public final class TechniqueHitFeelTest {
         assertEquals(HitTier.HEAVY, TechniqueHitFeel.tier(0.15));
         assertEquals(HitTier.HEAVY, TechniqueHitFeel.tier(3));
     }
+
+    @Test
+    public void punishingLiftsTheTierByOneButNeverToAKill() {
+        // 擦到变轻、轻变重；重和打死不再往上，打死那一档只给真打死的。
+        assertEquals(HitTier.LIGHT, TechniqueHitFeel.heavier(HitTier.GRAZE));
+        assertEquals(HitTier.HEAVY, TechniqueHitFeel.heavier(HitTier.LIGHT));
+        assertEquals(HitTier.HEAVY, TechniqueHitFeel.heavier(HitTier.HEAVY));
+        assertEquals(HitTier.BREAK, TechniqueHitFeel.heavier(HitTier.BREAK));
+    }
 }

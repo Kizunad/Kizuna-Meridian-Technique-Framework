@@ -22,9 +22,12 @@ public final class TechniqueForecasts {
     /** 一次尚未命中的打击：距命中毫秒与目录打击形状。 */
     public record StrikeWindow(long millisUntilHit, WeaponStrike strike) { }
 
-    /** 当前施放的预报；施放记录带式、目标、选定手与持物规则，只有起手期且目录允许时可被僵直打断。 */
+    /**
+     * 当前施放的预报；施放记录带式、目标、选定手与持物规则，只有起手期且目录允许时可被僵直打断。
+     * opening 是截击、加重能抓的窗口，拳脚、投射物、擒拿都算在内，不看可不可被打断。
+     */
     public record CastForecast(ActiveCast active, CastPhase phase, long millisUntilWarmupEnd, boolean interruptible,
-                               List<StrikeWindow> strikes) {
+                               List<StrikeWindow> strikes, TechniqueTimings.Opening opening) {
         public CastForecast {
             // 打击列表只读。
             strikes = List.copyOf(strikes);
@@ -56,7 +59,8 @@ public final class TechniqueForecasts {
         long warmupLeft = Math.max(0, active.getWarmupEndMillis() - nowMillis);
         boolean interruptible = active.getInterruptibleByDamage() && phase == CastPhase.WARMUP;
         var strikes = strikes(definition.get(), active, nowMillis);
-        return Optional.of(new CastForecast(active, phase, warmupLeft, interruptible, strikes));
+        return Optional.of(new CastForecast(active, phase, warmupLeft, interruptible, strikes,
+                TechniqueTimings.opening(definition.get(), active, nowMillis)));
     }
 
     public static Optional<FirstStrike> firstStrike(TechniqueDefinition definition) {

@@ -896,9 +896,34 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   - `aimedGroup(target, source)`：伤害附属挑部位前问；只认同一个目标、同一个来源对象，附伤和反伤问不到。
     选出的组在这具身体上没有时，伤害附属退回普通的攻击者偏好。组内哪个部位照伤害附属现有规则（组内均分）。
   - `group(caster, target, placement)`、`pitchBelowLine(caster, target)`：只读，给测试和类人 AI 预判。
+  - `gazePoint(caster, target, lean)`：NPC 想平视、压低、抬高时眼睛该看哪一点。原版生物看对方眼睛，两格左右就会被当成抬头。
 - 兵器牵制钉住的部位（`TechniqueWeaponBinds`）优先于落点。
 - 部位闪：`HitFeel.part_group=12` 带这一击落中的组（没走落点为空），打中高度取该组在碰撞箱上的中段
   （`TechniquePartBands`）。客户端在那一组外面描框约 0.2 秒，和打中粒子同一个开关，不出文字。
+
+## 时机（四类结算之二）
+
+- 目录：`WeaponStrike.timing`（33 号）、`LimbStrike.timing`（25 号）、`LaunchProjectile.timing`（17 号），消息
+  `Timing{kind, punish_multiplier, stagger_millis}`。`stagger_millis` 在 (0, 5000]，必填。写了时机的式必须声明 `body_scaling`。
+  投巫药的式不能写。
+  - `INTERCEPT`（截击）：目标起手之后、第一次出击之前打中，打断那一式，不看它的 `interruptible_by_damage`。不能写倍率。
+  - `PUNISH`（加重）：目标最后一次出击之后、收势结束之前打中，伤害乘 `punish_multiplier`（(1, 3]，必填），不打断收势。
+- 窗口取目标当前施放的实际时刻（承接跳过的剪辑、动作放慢都算在内），用目标自己的身体时钟。出击指兵器击、腿击、肢击、行矢、擒、
+  摔；只钉人的兵器击不算。没有出击的式、结束时刻未定的守式没有窗口。行矢看射中那一刻。
+- 硬直：`HIT` 种类，时长 = 基准 × 施放者身体加成 ÷ 目标出那一式的肌肉的当下力量比，倍数夹在上下限之间。
+- 配置 `config/meridian-technique-timing.toml`：`min_capability`（默认 0.25）、`min_stagger_ratio`（默认 0.5）、
+  `max_stagger_ratio`（默认 2）、`movement_multiplier`（默认 0.5，硬直时的移动倍率）。越界、写错类型开服报错。
+- 服务接口：`TechniqueService.castWindow(entityUuid)` 只读，回施放号、窗口和能力比，类人 AI 也可以拿它决定要不要抢攻；
+  `interceptCast(entityUuid, castId)` 只断指名的、还没出击的那一次，费用不退、冷却保留，结束原因是 `STAGGERED`。
+- 给宿主 AI：`TechniqueForecasts.CastForecast.opening()` 是对手此刻的窗口和还剩多少毫秒（起手剩到第一次出击，
+  收招剩到收势结束）；`TechniqueTimings.firstTiming(definition)` 是自己这一式最早那一下写的时机。
+- 宿主接口 `TechniqueTimingScope`，兵器击由功法库自己走，拳脚和行矢由宿主按这三步走：
+  1. 扣血前 `judge(target, timing)`，伤害乘 `doseMultiplier()`。必须在扣血前判，受击硬直会先把对方的起手打断；
+  2. 扣血套在 `during(target, source, judgement, hit)` 里；
+  3. 真打中、没被盾挡住以后 `settle(target, judgement, casterScale)`。
+     原版盾全挡住时受伤入口照样回真，所以要另看：扣血前 `shielded(target, source)`。
+- 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声专用的原版声音；加重让 `HitFeel.tier` 往上跳一档，最多到重。
+  都不出文字。
 
 ## 眩晕与岔气（落点的后果）
 

@@ -677,6 +677,48 @@ public final class TechniqueService {
                 && castId.equals(result.getCastId())).isPresent();
     }
 
+    /** 这个实体正在进行的施放此刻在起手还是收招；没有施放、式已卸载、宿主不认领都是空。只读。 */
+    public Optional<TechniqueTimings.CastWindow> castWindow(UUID entityUuid) {
+        // 打中人的那一刻由打击执行器问一次，用目标自己的身体时钟。
+        TechniqueHost host = hosts.resolve(Objects.requireNonNull(entityUuid)).orElse(null);
+        if (host == null) {
+            return Optional.empty();
+        }
+        try {
+            BodySnapshot body = host.inspect().body();
+            TechniqueProgress progress = TechniqueState.read(body);
+            if (!progress.hasActiveCast()) {
+                return Optional.empty();
+            }
+            ActiveCast active = progress.getActiveCast();
+            return registry.find(active.getRequest().getTechnique()).map(definition ->
+                    new TechniqueTimings.CastWindow(active.getRequest().getCastId(),
+                            TechniqueTimings.window(definition, active, body.settledAt().elapsedMillis()),
+                            TechniqueTimings.capability(body, active)));
+        } catch (TechniqueErrors.HostRejected exception) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 截击：打断指定的那一次施放，只要它还没出第一击；不看那一式可不可被受击打断。
+     *
+     * @return 这次调用把它打断了；已经结束、已经出击、正在交付效果都返回 false
+     */
+    public boolean interceptCast(UUID entityUuid, String castId) {
+        // 和中断起手同一套会话门槛，费用不退、冷却保留。
+        Session session = sessions.get(Objects.requireNonNull(entityUuid));
+        if (session == null || !session.castId.equals(castId) || session.processing
+                || session.terminating || session.deferred != null) {
+            return false;
+        }
+        var outcome = process(entityUuid, session, () -> interruptCast(entityUuid, session,
+                TechniqueCastEndReason.STAGGERED,
+                () -> casting.intercept(session.host, session.previousMillis, castId)));
+        return outcome.filter(result -> result.getPhase() == CastPhase.INTERRUPTED
+                && castId.equals(result.getCastId())).isPresent();
+    }
+
     public Optional<CastOutcome> stagger(UUID entityUuid, Stagger stagger) {
         // Damage 写受击僵直，Brewing 写魅惑定身，袖手拳写被擒和倒地；都拒绝新式并打断可打断的起手。
         Objects.requireNonNull(entityUuid);
@@ -2034,6 +2076,14 @@ public final class TechniqueService {
     }
 
     private Optional<CastOutcome> interruptWarmup(UUID entityUuid, Session session, TechniqueCastEndReason reason) {
+        // 僵直只断可打断的起手，附属指名的中断不看这一项。
+        return interruptCast(entityUuid, session, reason, () -> reason == TechniqueCastEndReason.STAGGERED
+                ? casting.interruptByStagger(session.host, session.previousMillis)
+                : casting.interruptWarmup(session.host, session.previousMillis, session.castId));
+    }
+
+    private Optional<CastOutcome> interruptCast(UUID entityUuid, Session session, TechniqueCastEndReason reason,
+                                                Supplier<TechniqueCasting.AdvanceResult> interruption) {
         // 先完成未交付批次，再根据中断来源检查当前起手窗口。
         try {
             if (session.pendingAdvance != null) {
@@ -2045,12 +2095,7 @@ public final class TechniqueService {
                     return Optional.of(pendingOutcome);
                 }
             }
-            TechniqueCasting.AdvanceResult result;
-            if (reason == TechniqueCastEndReason.STAGGERED) {
-                result = casting.interruptByStagger(session.host, session.previousMillis);
-            } else {
-                result = casting.interruptWarmup(session.host, session.previousMillis, session.castId);
-            }
+            TechniqueCasting.AdvanceResult result = interruption.get();
             if (!success(result.outcome())) {
                 handleFailure(entityUuid, session, result.outcome());
             } else if (result.recoveryCommit().isPresent() || result.outcome().getPhase() == CastPhase.IDLE) {

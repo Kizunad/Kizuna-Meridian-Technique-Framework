@@ -108,6 +108,9 @@ public final class TechniqueLimbStrikes {
                     "落点和点名部位不能同时写");
             TechniquePlacements.validate(strike.getPlacement(), "limb_strike.placement");
         }
+        if (strike.hasTiming()) {
+            TechniqueTimings.validate(strike.getTiming(), "limb_strike.timing");
+        }
         validateAttachments(strike.getAttachmentsList());
         require(!strike.hasDisarm() || strike.getDisarm(), "limb_strike.disarm", "卸兵器只接受 true");
     }

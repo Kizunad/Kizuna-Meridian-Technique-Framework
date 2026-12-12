@@ -80,6 +80,13 @@ final class TechniqueProjectiles {
                     "launch_projectile.target_snap_angle");
         }
         validateDrawArm(projectile);
+        if (projectile.hasTiming()) {
+            // 投出去的巫药落地起效，没有「打中人的那一下」。
+            if (weapon == ProjectileWeaponCategory.HELD_SPLASH_BREW) {
+                throw TechniqueErrors.invalid("launch_projectile.timing", "投巫药的式不能写时机");
+            }
+            TechniqueTimings.validate(projectile.getTiming(), "launch_projectile.timing");
+        }
     }
 
     private static void validateFlags(LaunchProjectile projectile) {

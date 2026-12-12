@@ -67,6 +67,7 @@ final class TechniqueDefinitions {
         if (definition.hasBodyScaling()) {
             TechniqueConditions.validateScaling(definition.getBodyScaling(), slots);
         }
+        TechniqueTimings.validateScaling(definition);
         TechniqueProjectiles.validateConvergence(definition);
         TechniqueCombatEffects.validateSequence(definition);
         TechniqueCombatEffects.validateLegSequence(definition);

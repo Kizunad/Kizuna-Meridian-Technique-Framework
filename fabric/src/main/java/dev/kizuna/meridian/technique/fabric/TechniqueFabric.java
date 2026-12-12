@@ -14,6 +14,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueInfusionStatuses;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueBreathingStatuses;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueInputBuffer;
 import dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponHeat;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponBinds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
@@ -224,6 +225,7 @@ public final class TechniqueFabric implements ModInitializer {
         TechniqueCastStatusSync.listen(server, created);
         TechniqueInputBuffer.start();
         TechniquePlacementScope.start();
+        TechniqueTimingScope.start();
         TechniqueAimAssist.start();
         created.addSoundListener(TechniqueSounds.listener(server));
         created.addCastCheck((entityUuid, request) -> TechniqueAfflictions.castRejection(server, entityUuid));

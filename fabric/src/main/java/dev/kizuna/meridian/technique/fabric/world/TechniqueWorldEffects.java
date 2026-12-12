@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
+import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope.Judgement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BreakBlocksIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -408,38 +409,46 @@ public final class TechniqueWorldEffects {
         Set<String> group = hits.groups.computeIfAbsent(data.strike().getDedupGroup(), id -> new HashSet<>());
         group.addAll(selected);
         for (LivingEntity target : candidates) {
-            if (!selected.contains(target.getStringUUID())) {
-                continue;
+            if (selected.contains(target.getStringUUID())) {
+                hitTarget(target, data, effect, hitSounds);
             }
-            boolean blocked = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
-            if (blocked && data.strike().getBreakShield()
-                    && data.category().getShieldInteraction() == ShieldInteraction.BREAK_BEFORE_HIT) {
-                disableShield(target, data.strike().getShieldBreakMillis());
-            }
-            // 先破盾的一击，盾已放下就不算挡住；26.2 的 hurtServer 被盾整下接住也返回 true，挂状态要另看这一项。
-            boolean shielded = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
-            float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source()) * data.multiplier());
-            boolean damaged = TechniquePlacementScope.land(actor, target, data.source(), data.strike().getPlacement(),
-                    () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose));
-            if (blocked && data.strike().getBreakShield()
-                    && data.category().getShieldInteraction() == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
-                disableShield(target, data.strike().getShieldCooldownMillis());
-            }
-            if (damaged && data.strike().getKnockback().getValue() > 0) {
-                Vec3 delta = actor.position().subtract(target.position());
-                target.knockback(data.strike().getKnockback().getValue(), delta.x, delta.z, data.source(), dose);
-            }
-            if (damaged && !shielded) {
-                TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
-                        data.strike().getTargetStatusesList(), effect, dose));
-            }
-            if (damaged) {
-                TechniqueSounds.playAll(actor, target, hitSounds);
-                hitParticle(actor, target, data.strike().getHitParticleId());
-                report(effect, target, StrikeOutcome.HIT);
-            } else if (blocked) {
-                report(effect, target, StrikeOutcome.BLOCKED);
-            }
+        }
+    }
+
+    private void hitTarget(LivingEntity target, StrikeData data, EffectIntent effect, List<SoundCue> hitSounds) {
+        // 盾、剂量、时机、落点、击退、状态、声音、回报，按这个次序结算一个目标。
+        boolean blocked = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
+        if (blocked && data.strike().getBreakShield()
+                && data.category().getShieldInteraction() == ShieldInteraction.BREAK_BEFORE_HIT) {
+            disableShield(target, data.strike().getShieldBreakMillis());
+        }
+        // 先破盾的一击，盾已放下就不算挡住；26.2 的 hurtServer 被盾整下接住也返回 true，挂状态要另看这一项。
+        boolean shielded = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
+        Judgement judgement = TechniqueTimingScope.judge(target, data.strike().getTiming());
+        float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source())
+                * data.multiplier() * judgement.doseMultiplier());
+        boolean damaged = TechniqueTimingScope.during(target, data.source(), judgement,
+                () -> TechniquePlacementScope.land(actor, target, data.source(), data.strike().getPlacement(),
+                        () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose)));
+        if (blocked && data.strike().getBreakShield()
+                && data.category().getShieldInteraction() == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
+            disableShield(target, data.strike().getShieldCooldownMillis());
+        }
+        if (damaged && data.strike().getKnockback().getValue() > 0) {
+            Vec3 delta = actor.position().subtract(target.position());
+            target.knockback(data.strike().getKnockback().getValue(), delta.x, delta.z, data.source(), dose);
+        }
+        if (damaged && !shielded) {
+            TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(effect));
+            TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
+                    data.strike().getTargetStatusesList(), effect, dose));
+        }
+        if (damaged) {
+            TechniqueSounds.playAll(actor, target, hitSounds);
+            hitParticle(actor, target, data.strike().getHitParticleId());
+            report(effect, target, StrikeOutcome.HIT);
+        } else if (blocked) {
+            report(effect, target, StrikeOutcome.BLOCKED);
         }
     }
 

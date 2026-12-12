@@ -6,6 +6,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.FeelHint;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HitFeel;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HitTier;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStrikeScope.Strike;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope.Judgement;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -108,17 +109,30 @@ public final class TechniqueHitFeel {
         FeelHint hint = source == null ? FeelHint.getDefaultInstance() : feel(source);
         // 落点作用域还在（受伤和死亡事件都在那一下伤害里触发），问得到这一击落在哪一组。
         String group = source == null ? "" : TechniquePlacementScope.aimedGroup(target, source).orElse("");
-        send(target, attacker, new Look(hint, tier, blocked, blockedSource, group));
+        // 时机同理；挡住的一下没打中人，不算截击也不加重。
+        Judgement judgement = source == null || blocked ? Judgement.NONE
+                : TechniqueTimingScope.current(target, source);
+        HitTier shown = judgement.punished() ? heavier(tier) : tier;
+        send(target, attacker, new Look(hint, shown, blocked, blockedSource, group, judgement.intercepted()));
     }
 
     private static void send(LivingEntity attacker, LivingEntity target, FeelHint feel) {
         send(target, attacker, new Look(feel, HitTier.BREAK, false,
-                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, ""));
+                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, "", false /* intercepted */));
     }
 
-    /** 一条提示里除坐标外的内容；部位组为空表示没走落点。 */
+    static HitTier heavier(HitTier tier) {
+        // 加重往上跳一档，最多到重；「打死」那一档只给真打死的。
+        return switch (tier) {
+            case GRAZE -> HitTier.LIGHT;
+            case LIGHT -> HitTier.HEAVY;
+            default -> tier;
+        };
+    }
+
+    /** 一条提示里除坐标外的内容；部位组为空表示没走落点，intercepted 表示这一下是截击。 */
     private record Look(FeelHint feel, HitTier tier, boolean blocked, BlockedAttackSource blockedSource,
-                        String group) { }
+                        String group, boolean intercepted) { }
 
     private static void send(LivingEntity target, LivingEntity attacker, Look look) {
         // 组好消息发给看得见两边的人；坐标全由服务端实体算出。
@@ -143,6 +157,7 @@ public final class TechniqueHitFeel {
                 .setBlockedSource(look.blockedSource())
                 .setFeel(look.feel())
                 .setPartGroup(look.group())
+                .setIntercepted(look.intercepted())
                 .build();
         for (ServerPlayer player : recipients(target, attacker)) {
             ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));

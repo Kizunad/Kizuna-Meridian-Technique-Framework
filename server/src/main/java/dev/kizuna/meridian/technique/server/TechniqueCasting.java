@@ -495,6 +495,11 @@ public final class TechniqueCasting {
         return transition(host, Signal.WARMUP_INTERRUPT, previousMillis, castId);
     }
 
+    AdvanceResult intercept(TechniqueHost host, long previousMillis, String castId) {
+        // 截击：只打断它看到的那一次，而且那一式还没出第一击；不看可不可被受击打断。
+        return transition(host, Signal.INTERCEPT, previousMillis, castId);
+    }
+
     public AdvanceResult cancelOnUnload(TechniqueHost host, long previousMillis) {
         // 必须在冻结时间或撤销宿主访问权之前完成停止提交。
         return transition(host, Signal.UNLOAD, previousMillis);
@@ -535,7 +540,8 @@ public final class TechniqueCasting {
                 throw new IllegalArgumentException("效果调度时刻倒退");
             }
             CastPhase phase = TechniqueScheduler.phase(active, nowMillis);
-            CastPhase ending = ending(active, phase, signal, expectedCastId);
+            CastPhase ending = signal == Signal.INTERCEPT ? intercepted(active, nowMillis, expectedCastId)
+                    : ending(active, phase, signal, expectedCastId);
             if (ending == CastPhase.CAST_PHASE_UNSPECIFIED) {
                 return new AdvanceResult(outcome(active, phase, body.revision()),
                         List.of(), Optional.empty(), nowMillis);
@@ -569,6 +575,15 @@ public final class TechniqueCasting {
     private List<EffectIntent> stopEffects(ActiveCast active, long previousMillis, long currentMillis) {
         // 表现声明与移动锁保存在施放状态中，目录卸载也能生成清理意图。
         return TechniqueScheduler.stopEffects(active, previousMillis, currentMillis);
+    }
+
+    private CastPhase intercepted(ActiveCast active, long nowMillis, String expectedCastId) {
+        // 第一击可以晚于起手阶段，所以看的是出击时刻，不是阶段；目录已卸载的式无从判断，不打断。
+        boolean winding = expectedCastId.equals(active.getRequest().getCastId())
+                && registry.find(active.getRequest().getTechnique())
+                .map(definition -> TechniqueTimings.window(definition, active, nowMillis))
+                .filter(window -> window == TechniqueTimings.Window.WINDUP).isPresent();
+        return winding ? CastPhase.INTERRUPTED : CastPhase.CAST_PHASE_UNSPECIFIED;
     }
 
     private static CastPhase ending(ActiveCast active, CastPhase current, Signal signal, String expectedCastId) {
@@ -659,5 +674,5 @@ public final class TechniqueCasting {
         }
     }
 
-    private enum Signal { CLOCK, STAGGER, WARMUP_INTERRUPT, HARD_CONTROL, UNLOAD, DISCONNECT }
+    private enum Signal { CLOCK, STAGGER, WARMUP_INTERRUPT, INTERCEPT, HARD_CONTROL, UNLOAD, DISCONNECT }
 }

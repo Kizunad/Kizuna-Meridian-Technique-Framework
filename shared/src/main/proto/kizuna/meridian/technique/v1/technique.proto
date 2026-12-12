@@ -548,6 +548,7 @@ message HitFeel {
   FeelHint feel = 11;
   // 这一击按落点结算到的部位组（head、torso、arms、legs）；没走落点为空。客户端据此在那一组上闪一下。
   string part_group = 12;
+  bool intercepted = 13; // 这一下是截击：打断了目标正在起手的那一式
 }
 // 打得多重：按这一下掉的血占目标血量上限的比例分档，打死算最重一档。
 enum HitTier {
@@ -680,6 +681,20 @@ message LimbStrike {
   CasterCost caster_cost = 23; // 出招代价：到位刻给施放者自己挂缠身伤势
   // 24–27 号留给四类结算。
   Placement placement = 24; // 落点；和点名部位（17、18 号）不能同时写
+  Timing timing = 25; // 时机；写了时机的式必须声明 body_scaling
+}
+// 时机：这一下打中时，看目标自己那一式走到哪里。窗口取目标当前施放的实际时刻，不写在式上。
+enum TimingKind {
+  TIMING_KIND_UNSPECIFIED = 0;
+  INTERCEPT = 1; // 截击：目标起手之后、第一次出击之前打中，打断那一式（不看它可不可被受击打断），再给硬直
+  PUNISH = 2; // 加重：目标最后一次出击之后、收势结束之前打中，伤害乘倍率，再给硬直
+}
+message Timing {
+  TimingKind kind = 1;
+  Quantity punish_multiplier = 2; // RATIO，(1, 3]；只有 PUNISH 写，而且必填
+  // (0, 5000]。基准毫秒 × 施放者身体加成 ÷ 目标出那一式的肌肉的当下能力比；
+  // 上下限在 config/meridian-technique-timing.toml。
+  int64 stagger_millis = 3;
 }
 // 落点：施放者出手那一刻的视线和「看向目标躯干中心的那条线」比，往下超过门槛用 low，往上超过门槛用 high，
 // 否则用 main。门槛在功法库配置里（config/meridian-technique-placement.toml），不写在式上。
@@ -744,6 +759,7 @@ message WeaponStrike {
   CasterCost caster_cost = 31; // 出招代价：挥出那一刻给施放者自己挂缠身伤势
   // 32–35 号留给四类结算。
   Placement placement = 32; // 落点：出手那一刻的俯仰决定落在哪个部位组；不写照伤害类型和攻击者偏好
+  Timing timing = 33; // 时机；写了时机的式必须声明 body_scaling
 }
 message WeaponBind {
   StatusBenefit caster = 1;
@@ -834,6 +850,7 @@ message LaunchProjectile {
   optional int64 shield_cooldown_millis = 14;
   optional bool mirror_by_hand = 15;
   UseBrew brew = 16; // HELD_SPLASH_BREW 必填，随弹丸保存到落地
+  Timing timing = 17; // 时机：看射中那一刻，不看撒放那一刻；投巫药的式不能写
 }
 message LaunchProjectileIntent {
   LaunchProjectile projectile = 1;

@@ -22,9 +22,11 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Winding;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueSlot;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Unit;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.Set;
 
 import static dev.kizuna.meridian.technique.server.TechniqueValues.id;
@@ -323,24 +325,39 @@ public final class TechniqueConditions {
     }
 
     public static double bodyScale(BodySnapshot body, BodyScaling scaling, Iterable<BoundSlot> binding) {
-        // 和伤害附属的肌力系数同一读法：槽内肌肉当下可用能力之和 ÷ 模板基础能力之和，再夹到上下限。
+        // 只算声明的那几个槽，再夹到上下限。
+        var slots = new ArrayList<BoundSlot>();
+        for (BoundSlot slot : binding) {
+            if (scaling.getSlotIdsList().contains(slot.getSlotId())) {
+                slots.add(slot);
+            }
+        }
+        OptionalDouble ratio = abilityRatio(body, scaling.getAbility(), slots);
+        if (ratio.isEmpty()) {
+            return IDENTITY;
+        }
+        double capped = Math.min(scaling.getMaximum().getValue(), ratio.getAsDouble());
+        return Math.max(scaling.getMinimum().getValue(), capped);
+    }
+
+    static OptionalDouble abilityRatio(BodySnapshot body, BodyAbility ability, Iterable<BoundSlot> slots) {
+        // 和伤害附属的肌力系数同一读法：这些槽里的肌肉当下可用能力之和 ÷ 模板基础能力之和；没有肌肉就没有比值。
         double available = 0;
         double base = 0;
-        for (BoundSlot slot : binding) {
-            if (!scaling.getSlotIdsList().contains(slot.getSlotId())) {
+        for (BoundSlot slot : slots) {
+            if (slot.getModule() != ModuleKind.TISSUE) {
                 continue;
             }
             for (String tissueId : slot.getModuleIdsList()) {
                 var id = new Anatomy.TissueId(tissueId);
-                available += ability(TissueCapabilities.available(body, id), scaling.getAbility());
-                base += ability(baseCapacity(body, id), scaling.getAbility());
+                available += ability(TissueCapabilities.available(body, id), ability);
+                base += ability(baseCapacity(body, id), ability);
             }
         }
         if (!(base > 0) || !Double.isFinite(available)) {
-            return IDENTITY;
+            return OptionalDouble.empty();
         }
-        double ratio = available / base;
-        return Math.max(scaling.getMinimum().getValue(), Math.min(scaling.getMaximum().getValue(), ratio));
+        return OptionalDouble.of(available / base);
     }
 
     private static Anatomy.TissueCapacity baseCapacity(BodySnapshot body, Anatomy.TissueId id) {

@@ -65,6 +65,9 @@ final class TechniqueCombatEffects {
         if (strike.hasPlacement()) {
             TechniquePlacements.validate(strike.getPlacement(), "weapon_strike.placement");
         }
+        if (strike.hasTiming()) {
+            TechniqueTimings.validate(strike.getTiming(), "weapon_strike.timing");
+        }
         if (strike.hasInjuryOverride() && strike.getInjuryOverride() != InjuryKind.CUTTING
                 && strike.getInjuryOverride() != InjuryKind.BLUNT) {
             throw TechniqueErrors.invalid("injury_override", "未知致伤覆盖");

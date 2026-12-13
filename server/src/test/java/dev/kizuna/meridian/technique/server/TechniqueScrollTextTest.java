@@ -37,15 +37,15 @@ public final class TechniqueScrollTextTest {
                 }
                 """);
         List<String> rows = TechniqueScrollText.details(catalog.getDefinitions(0));
-        assertEquals("真元：2.5 元/脉　冷却：3 秒", rows.get(0));
+        assertEquals("真元：2.5 真元/经脉　冷却：3 秒", rows.get(0));
         assertEquals("施放：0.5 秒（起手 0.28 / 出招 0.02 / 收势 0.2 秒）", rows.get(1));
-        assertEquals("持物：需要　移动：0.4 倍　冲刺：是", rows.get(2));
+        assertEquals("手持：近战兵器　移动：0.4 倍　冲刺：是", rows.get(2));
         var empty = catalog.getDefinitions(0).toBuilder()
                 .clearCost()
                 .clearEffects()
                 .clearMovementSpeedMultiplier()
                 .build();
-        assertTrue(TechniqueScrollText.details(empty).get(0).startsWith("真元：0 元"));
+        assertTrue(TechniqueScrollText.details(empty).get(0).startsWith("真元：0 真元"));
         assertFalse(TechniqueScrollText.details(empty).get(2).contains("是"));
     }
 
@@ -68,10 +68,10 @@ public final class TechniqueScrollTextTest {
                 definitions { id: "sample:bare" version: 1
                   phases { warmup_millis: 100 active_millis: 0 recovery_millis: 100 } }
                 """);
-        var expected = List.of("弓", "弩", "饮用巫药", "喷溅巫药", "巫药", "不需要");
+        var expected = List.of("弓", "弩", "饮用巫药", "喷溅巫药", "巫药", "不限");
         for (int index = 0; index < expected.size(); index++) {
             String row = TechniqueScrollText.details(catalog.getDefinitions(index)).get(2);
-            assertTrue(row, row.startsWith("持物：" + expected.get(index) + "　"));
+            assertTrue(row, row.startsWith("手持：" + expected.get(index) + "　"));
         }
     }
 
@@ -88,7 +88,7 @@ public final class TechniqueScrollTextTest {
                   cooldown_millis: 22000
                 }
                 """);
-        assertEquals("真元：0.3 元（金）　冷却：22 秒", TechniqueScrollText.details(catalog.getDefinitions(0)).get(0));
+        assertEquals("真元：0.3 真元（金）　冷却：22 秒", TechniqueScrollText.details(catalog.getDefinitions(0)).get(0));
     }
 
     @Test
@@ -111,6 +111,6 @@ public final class TechniqueScrollTextTest {
                 """);
         assertEquals("游炁，金行真元 0.3", TechniqueScrollText.summary(catalog.getDefinitions(0)));
         assertEquals("真炁，不耗真元", TechniqueScrollText.summary(catalog.getDefinitions(1)));
-        assertEquals("真元 2.5/脉 + 指定属性真元 1", TechniqueScrollText.summary(catalog.getDefinitions(2)));
+        assertEquals("真元 2.5/经脉 + 指定属性真元 1", TechniqueScrollText.summary(catalog.getDefinitions(2)));
     }
 }

@@ -38,9 +38,9 @@ public final class TechniqueStatusTextTest {
                   burst_peak { value: 1.4 unit: RATIO } } }
                 """);
         String schedule = "（最高 ×1.4 到第 8 s，第 10–16 s 落到 ×0.8，第 18 s 归零）";
-        assertEquals(List.of("功率 ×1" + schedule, "第 0 s，剩 18 s"),
+        assertEquals(List.of("爆发 ×1" + schedule, "第 0 s，剩 18 s"),
                 TechniqueStatusText.lines(benefit, 360, slot -> ""));
-        assertEquals(List.of("功率 ×0.8" + schedule, "第 11 s，剩 7 s"),
+        assertEquals(List.of("爆发 ×0.8" + schedule, "第 11 s，剩 7 s"),
                 TechniqueStatusText.lines(benefit, 140, slot -> ""));
     }
 

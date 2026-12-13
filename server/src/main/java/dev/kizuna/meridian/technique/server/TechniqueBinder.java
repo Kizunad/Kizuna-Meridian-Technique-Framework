@@ -215,7 +215,7 @@ public final class TechniqueBinder {
         return switch (module) {
             case MERIDIAN -> "经脉";
             case ORGAN -> "器官";
-            default -> "筋肉";
+            default -> "肌肉";
         };
     }
 

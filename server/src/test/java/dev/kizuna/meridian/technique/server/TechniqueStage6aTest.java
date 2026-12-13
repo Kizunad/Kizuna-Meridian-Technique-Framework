@@ -160,7 +160,7 @@ public class TechniqueStage6aTest {
         host.heldItems = hands(filled, HeldItem.getDefaultInstance());
         CastOutcome container = casting.cast(host, request(before, "container"));
         assertEquals(TechniqueFailure.HELD_ITEM_UNUSABLE, container.getFailure());
-        assertEquals("这件物品不能拿来劈", container.getReason());
+        assertEquals("当前手持物品不适用于这一式", container.getReason());
         assertEquals(before, host.current());
         assertEquals(0, host.activitySubmissions);
     }

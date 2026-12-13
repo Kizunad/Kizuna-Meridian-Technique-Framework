@@ -161,8 +161,8 @@ public class TechniqueQiPaymentTest {
         CastOutcome told = new TechniqueCasting(registry(definition))
                 .cast(new MemoryHost(onlyFree), request(onlyFree, "only-free"));
         assertEquals(INSUFFICIENT_QI, told.getFailure());
-        assertEquals("测试经脉的真元不够：要气态以上 " + TechniqueScrollText.decimalText(COST_QI) + "，可付 0；另有游离态 "
-                + TechniqueScrollText.decimalText(QI_AMOUNT) + "，不算", told.getReason());
+        assertEquals("测试经脉真元不足：需气态以上 " + TechniqueScrollText.decimalText(COST_QI) + "，可用 0；另有游离态 "
+                + TechniqueScrollText.decimalText(QI_AMOUNT) + " 不可用", told.getReason());
     }
 
     @Test
@@ -189,7 +189,7 @@ public class TechniqueQiPaymentTest {
         for (QiCost cost : invalid) {
             assertUnpaid(body(Shape.TENDRIL), withCost(cost), INSUFFICIENT_ATTRIBUTE_QI);
         }
-        assertEquals("身上没有足够的本行真元", TechniqueErrors.playerReason(INSUFFICIENT_ATTRIBUTE_QI));
+        assertEquals("缺少足够的对应五行真元", TechniqueErrors.playerReason(INSUFFICIENT_ATTRIBUTE_QI));
     }
 
     @Test
@@ -214,7 +214,7 @@ public class TechniqueQiPaymentTest {
         assertUnpaid(shortage, withPairedSource(withCost(balance(RICH_FIRE))), INSUFFICIENT_ATTRIBUTE_QI);
         CastOutcome told = new TechniqueCasting(registry(withPairedSource(withCost(balance(RICH_FIRE)))))
                 .cast(new MemoryHost(shortage), request(shortage, "told"));
-        assertEquals("测试经脉 等 2 条经脉的火行真元不够：要 30，可付 10", told.getReason());
+        assertEquals("测试经脉 等 2 条经脉火行真元不足：需 30，可用 10", told.getReason());
     }
 
     @Test

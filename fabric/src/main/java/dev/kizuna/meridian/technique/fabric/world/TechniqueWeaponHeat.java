@@ -59,7 +59,7 @@ public final class TechniqueWeaponHeat {
         var intent = event.intent();
         LivingEntity actor = TechniqueStaggers.find(server, event.entityUuid());
         if (actor == null || intent.getSelectedHand() == Hand.HAND_UNSPECIFIED) {
-            return EffectHandling.rejected("已失去所持兵器");
+            return EffectHandling.rejected("已失去手中的兵器");
         }
         InteractionHand hand = InteractionHand.MAIN_HAND;
         if (intent.getSelectedHand() == Hand.OFF_HAND) {
@@ -68,7 +68,7 @@ public final class TechniqueWeaponHeat {
         StatusBenefit benefit = intent.getStatusBenefit();
         String tag = benefit.getWeaponHeat().getSoftItemTag();
         if (!matches(actor, actor.getItemInHand(hand), tag)) {
-            return EffectHandling.rejected("已失去所持兵器");
+            return EffectHandling.rejected("已失去手中的兵器");
         }
         Lease lease = ((Access) actor).meridian$weaponHeat();
         lease.bind(actor, hand, benefit);

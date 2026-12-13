@@ -36,7 +36,7 @@ public final class TechniqueReferenceText {
                         .anyMatch(transition -> transition.getPrevious().getId().equals(definition.getId())))
                 .map(candidate -> name(registry, candidate.getId())).distinct().toList();
         if (!next.isEmpty()) {
-            lines.add("后招：收势时可接" + TechniqueNames.list(next));
+            lines.add("后续招式：收势时可接" + TechniqueNames.list(next));
         }
         return List.copyOf(lines);
     }
@@ -72,9 +72,9 @@ public final class TechniqueReferenceText {
         }
         String timing = String.join("，或", conditions);
         if (rules.getOnlyFollowUp()) {
-            return "承接：只能接在" + timing + "，不能单独起手";
+            return "前置招式：只能接在" + timing + "，不能单独起手";
         }
-        return "承接：可以接在" + timing;
+        return "前置招式：可以接在" + timing;
     }
 
     /** 这具身体放这一式时用到的部位，按经脉、筋肉、器官各一行；名字来自身体结构。 */
@@ -126,7 +126,7 @@ public final class TechniqueReferenceText {
         return switch (kind) {
             case MERIDIAN -> "经脉";
             case ORGAN -> "器官";
-            default -> "筋肉";
+            default -> "肌肉";
         };
     }
 }

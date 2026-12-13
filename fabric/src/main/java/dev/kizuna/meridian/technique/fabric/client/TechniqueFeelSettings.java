@@ -14,7 +14,7 @@ public record TechniqueFeelSettings(boolean hitParticles, boolean blood, boolean
     static final String DEFAULTS = """
             # 打击反馈（只影响你自己的画面，改完重进世界生效）
 
-            # 打中时要不要出粒子。
+            # 攻击命中时是否显示粒子特效。
             hit_particles = true
 
             # 打中有血肉的目标时出不出血。关掉以后换成普通的冲击粒子。
@@ -33,7 +33,7 @@ public record TechniqueFeelSettings(boolean hitParticles, boolean blood, boolean
             flash = true
 
             # 输入缓冲（毫秒，服务端读；单机就是这份文件）。
-            # 招式按早了一点，替你记这么久，到能出手时自己放出来。0 是关掉。
+            # 提前按下招式时的输入缓冲时长，0 表示关闭。
             input_buffer_millis = 400
 
             # 辅助瞄准：一击按原规则没打到人时，把准星附近的一个人吸过来。进世界时发给服务端。

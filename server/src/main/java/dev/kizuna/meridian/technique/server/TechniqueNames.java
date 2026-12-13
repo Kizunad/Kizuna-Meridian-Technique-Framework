@@ -14,8 +14,8 @@ public final class TechniqueNames {
             Qi.QiPhase.GAS, "气态",
             Qi.QiPhase.LIQUID, "液态",
             Qi.QiPhase.SOLID, "固态",
-            Qi.QiPhase.ORDERED, "有序态",
-            Qi.QiPhase.COHERENT, "相干态");
+            Qi.QiPhase.ORDERED, "结晶态",
+            Qi.QiPhase.COHERENT, "精纯态");
     private static final Map<String, String> ELEMENTS = Map.of(
             "meridian:metal", "金",
             "meridian:wood", "木",

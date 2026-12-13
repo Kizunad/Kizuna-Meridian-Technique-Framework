@@ -46,7 +46,7 @@ public final class TechniqueRejectionTextTest {
         var host = new MemoryHost(before);
         CastOutcome outcome = new TechniqueCasting(registry(definition())).cast(host, request(before, "tired"));
         assertEquals(INSUFFICIENT_CAPABILITY, outcome.getFailure());
-        assertEquals("测试器官没有余力：要 20 W × 0.5 s", outcome.getReason());
+        assertEquals("测试器官耐力不足：每秒需 20，持续 0.5 秒", outcome.getReason());
         assertEquals(before, host.current());
         assertEquals(0, host.activitySubmissions);
     }

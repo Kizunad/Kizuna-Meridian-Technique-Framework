@@ -64,10 +64,10 @@ final class TechniqueQiPayment {
         if (cost.getMatching() == QiCostMatching.ATTRIBUTE_AT_LEAST_PHASE || exactElement) {
             kind = TechniqueNames.elementQi(cost.getAttribute());
         }
-        String where = payer.meridians().isEmpty() ? "" : payer.meridians() + "的";
-        String share = payer.oneOfSeveral() ? "这条要" : "要";
-        return where + kind + "不够：" + share + phaseText(cost) + " " + amount(needed, RoundingMode.UP)
-                + "，可付 " + amount(available, RoundingMode.DOWN) + thinnerText(cost, inventories);
+        String where = payer.meridians().isEmpty() ? "" : payer.meridians();
+        String share = payer.oneOfSeveral() ? "本条需" : "需";
+        return where + kind + "不足：" + share + phaseText(cost) + " " + amount(needed, RoundingMode.UP)
+                + "，可用 " + amount(available, RoundingMode.DOWN) + thinnerText(cost, inventories);
     }
 
     private static String phaseText(QiCost cost) {
@@ -95,8 +95,8 @@ final class TechniqueQiPayment {
             return "";
         }
         List<Qi.QiPhase> phases = thinner.stream().map(Qi::phase).distinct().toList();
-        String name = phases.size() == 1 ? TechniqueNames.phase(phases.get(0)) : "形态不够的";
-        return "；另有" + name + " " + total + "，不算";
+        String name = phases.size() == 1 ? TechniqueNames.phase(phases.get(0)) : "形态不足";
+        return "；另有" + name + " " + total + " 不可用";
     }
 
     private static String amount(double value, RoundingMode rounding) {

@@ -679,7 +679,7 @@ final class TechniqueActivities {
     }
 
     private static BodySnapshot exertTissue(BodySnapshot body, String tissueId, WorkCost work) {
-        // 组织做功沿用 Framework 预检；出不了这份力时说出是哪块筋肉、要多大功。
+        // 组织做功沿用 Framework 预检；力量或爆发不足时说出是哪块筋肉、要多大功。
         var load = new TissueCapabilities.Exertion(new Anatomy.TissueId(tissueId),
                 work.getForce().getValue(), work.getPower().getValue(), work.getDuration().getValue());
         try {
@@ -688,9 +688,10 @@ final class TechniqueActivities {
             String name = body.structure().tissues().stream().filter(tissue -> tissue.id().value().equals(tissueId))
                     .map(Anatomy.TissueDefinition::displayName).findFirst().orElse("");
             String force = work.getForce().getValue() > 0
-                    ? TechniqueScrollText.decimalText(work.getForce().getValue()) + " N、" : "";
-            throw TechniqueErrors.rejected(INSUFFICIENT_CAPABILITY, TechniqueScrollText.safeName(name, "筋肉")
-                    + "出不了这份力：要 " + force + workText(work));
+                    ? "力量 " + TechniqueScrollText.decimalText(work.getForce().getValue()) + "、" : "";
+            throw TechniqueErrors.rejected(INSUFFICIENT_CAPABILITY, TechniqueScrollText.safeName(name, "肌肉")
+                    + "力量或爆发不足：需" + force + "爆发 " + TechniqueScrollText.decimalText(work.getPower().getValue())
+                    + "（持续 " + TechniqueScrollText.decimalText(work.getDuration().getValue()) + " 秒）");
         }
     }
 
@@ -704,13 +705,8 @@ final class TechniqueActivities {
         String name = body.structure().organs().stream().filter(organ -> organ.id().equals(id))
                 .map(Anatomy.OrganDefinition::displayName).findFirst().orElse("");
         throw TechniqueErrors.rejected(INSUFFICIENT_CAPABILITY, TechniqueScrollText.safeName(name, "器官")
-                + "没有余力：要 " + workText(work));
-    }
-
-    private static String workText(WorkCost work) {
-        // 功率和时长按目录原值写出，例如「10 W × 2 s」。
-        return TechniqueScrollText.decimalText(work.getPower().getValue()) + " W × "
-                + TechniqueScrollText.decimalText(work.getDuration().getValue()) + " s";
+                + "耐力不足：每秒需 " + TechniqueScrollText.decimalText(work.getPower().getValue())
+                + "，持续 " + TechniqueScrollText.decimalText(work.getDuration().getValue()) + " 秒");
     }
 
     static BodySnapshot withModifiers(BodySnapshot body,

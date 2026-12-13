@@ -41,25 +41,25 @@ public final class TechniqueErrors {
         // 玩家只看到身体感受，失败码仍由结构化字段提供给宿主和测试。
         return switch (code) {
             case UNKNOWN_TECHNIQUE, NOT_KNOWN -> "你还不会这门功法";
-            case COOLING_DOWN -> "气息尚未平复";
-            case ALREADY_CASTING -> "正运功中，无暇他顾";
-            case BODY_UNAVAILABLE -> "你已无法运功";
+            case COOLING_DOWN -> "招式冷却中";
+            case ALREADY_CASTING -> "正在施放其他招式";
+            case BODY_UNAVAILABLE -> "你已无法施放";
             case BODY_TEMPLATE_MISMATCH -> "这具身体用不了这一式";
-            case REALM_TOO_LOW -> "境界不够，尚不能运功";
+            case REALM_TOO_LOW -> "境界不够，无法施放";
             case MISSING_MODULE -> "这具身体没有这一式要用的部位";
-            case MODULE_UNAVAILABLE -> "身体尚未准备好";
+            case MODULE_UNAVAILABLE -> "所需身体部位暂时无法使用";
             case MERIDIAN_NOT_OPENED -> "经脉未通";
             case INSUFFICIENT_CAPABILITY -> "你过于疲惫";
-            case INSUFFICIENT_QI -> "真元不济";
-            case INSUFFICIENT_ADDON_COST -> "附属资源不足";
-            case CAST_ID_CONFLICT -> "这次施放已另有安排";
-            case INVALID_STATE -> "心神未定，暂时无法运功";
-            case FRAMEWORK_REJECTED -> "身体暂不听使唤";
-            case INVALID_REQUEST -> "心意未定，无法运功";
-            case NO_HOST -> "暂时无法运功";
+            case INSUFFICIENT_QI -> "真元不足";
+            case INSUFFICIENT_ADDON_COST -> "施放所需的额外消耗不足";
+            case CAST_ID_CONFLICT -> "招式状态冲突，请重试";
+            case INVALID_STATE -> "招式状态异常，暂时无法施放";
+            case FRAMEWORK_REJECTED -> "身体状态暂时无法调整";
+            case INVALID_REQUEST -> "施放请求无效，无法使用";
+            case NO_HOST -> "暂时无法施放";
             case HELD_ITEM_REQUIRED -> "需要手持物品";
-            case HELD_ITEM_UNUSABLE -> "这件物品不能拿来劈";
-            case FOLLOW_UP_REQUIRED -> "这一式须借前一式的余势施展";
+            case HELD_ITEM_UNUSABLE -> "当前手持物品不适用于这一式";
+            case FOLLOW_UP_REQUIRED -> "这一式只能接在前置招式后施放";
             case FOLLOW_UP_UNAVAILABLE -> "承接的时机已过，先稳住架势";
             case STAGGERED -> "僵直中";
             case NOT_GROUNDED -> "要站在地上才能出腿";
@@ -67,14 +67,14 @@ public final class TechniqueErrors {
             case CROSSBOW_REQUIRED -> "这一式需要弩";
             case OTHER_HAND_AMMUNITION_REQUIRED -> "另一只手要空着或拿着箭";
             case AMMUNITION_REQUIRED -> "没有箭";
-            case EFFECT_REJECTED -> "功法效果未能落地";
+            case EFFECT_REJECTED -> "招式效果未能生效";
             case DRINK_BREW_REQUIRED -> "要拿一瓶饮用的巫药";
             case SPLASH_BREW_REQUIRED -> "要喷溅型的巫药";
             case BREW_REQUIRED -> "要拿一瓶巫药";
             case ANOINT_OFF_HAND_REQUIRED -> "敷药要空出副手";
             case BREW_KIND_REQUIRED -> "这种巫药不能用于这一式";
-            case INSUFFICIENT_ATTRIBUTE_QI -> "身上没有足够的本行真元";
-            default -> "暂时无法运功";
+            case INSUFFICIENT_ATTRIBUTE_QI -> "缺少足够的对应五行真元";
+            default -> "暂时无法施放";
         };
     }
 
@@ -82,8 +82,8 @@ public final class TechniqueErrors {
         // Framework 的技术失败码只用于选择合适的感受描述，不直接展示枚举名。
         return switch (failure) {
             case BODY_DEAD -> playerReason(TechniqueFailure.BODY_UNAVAILABLE);
-            case TIME_REQUIRES_SETTLEMENT -> "身体尚未平定";
-            case REVISION_CONFLICT -> "气息忽乱，暂时无法运功";
+            case TIME_REQUIRES_SETTLEMENT -> "身体状态正在更新，请稍后再试";
+            case REVISION_CONFLICT -> "身体状态发生变动，请重新施放";
             default -> playerReason(TechniqueFailure.FRAMEWORK_REJECTED);
         };
     }

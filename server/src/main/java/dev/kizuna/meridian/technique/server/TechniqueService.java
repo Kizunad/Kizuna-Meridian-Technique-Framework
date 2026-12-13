@@ -2259,7 +2259,7 @@ public final class TechniqueService {
     public static final class InnateLockedException extends IllegalArgumentException {
         private InnateLockedException() {
             // 尚未解锁的天生式不能写入学习进度。
-            super("这具身体尚未达到此式的境界或开脉要求");
+            super("这具身体未达到这一式的境界或开脉要求");
         }
     }
 
@@ -2320,7 +2320,7 @@ public final class TechniqueService {
                 .setCastId(request.getCastId())
                 .setFailure(TechniqueFailure.FRAMEWORK_REJECTED)
                 .setFrameworkFailure(FailureCode.INTERNAL_ERROR)
-                .setReason("气息尚未接续，请稍候再试")
+                .setReason("上一式还未结束，请稍后再试")
                 .build();
     }
 

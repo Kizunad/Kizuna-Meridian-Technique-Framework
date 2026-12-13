@@ -224,7 +224,7 @@ public class TechniqueCastingTest {
 
         CastOutcome outcome = new TechniqueCasting(registry(definition)).cast(host, request(before, "even_poor"));
 
-        assertFailure(outcome, INSUFFICIENT_QI, "测试经脉的火行真元不够：这条要气态 15，可付 10");
+        assertFailure(outcome, INSUFFICIENT_QI, "测试经脉火行真元不足：本条需气态 15，可用 10");
         assertEquals(before, host.current());
         assertEquals(0, host.activitySubmissions);
     }
@@ -244,7 +244,7 @@ public class TechniqueCastingTest {
         BodySnapshot before = body(Shape.PAIRED);
         var host = new MemoryHost(before);
         CastOutcome outcome = new TechniqueCasting(registry(definition)).cast(host, request(before, "poor"));
-        assertFailure(outcome, INSUFFICIENT_QI, "测试经脉的水行真元不够：要液态 70，可付 30");
+        assertFailure(outcome, INSUFFICIENT_QI, "测试经脉水行真元不足：需液态 70，可用 30");
         assertEquals(before, host.current());
         assertEquals(0, host.activitySubmissions);
         assertEquals(0, host.store.environmentQi().totalQi(), 0);
@@ -261,7 +261,7 @@ public class TechniqueCastingTest {
         BodySnapshot before = body(Shape.PAIRED);
         var host = new MemoryHost(before);
         CastOutcome outcome = new TechniqueCasting(registry(definition)).cast(host, request(before, "tired"));
-        assertFailure(outcome, INSUFFICIENT_CAPABILITY, "测试器官没有余力：要 " + (int) EXCESS_POWER + " W × 0.5 s");
+        assertFailure(outcome, INSUFFICIENT_CAPABILITY, "测试器官耐力不足：每秒需 " + (int) EXCESS_POWER + "，持续 0.5 秒");
         assertEquals(before, host.current());
         assertEquals(0, host.store.receipts().size());
     }
@@ -319,10 +319,10 @@ public class TechniqueCastingTest {
         assertSuccess(casting.cast(host, request), CastPhase.WARMUP);
         BodySnapshot after = host.current();
         CastRequest target = request.toBuilder().setTargetId("different").build();
-        assertFailure(casting.cast(host, target), CAST_ID_CONFLICT, "已另有安排");
+        assertFailure(casting.cast(host, target), CAST_ID_CONFLICT, "招式状态冲突");
         HorizontalDirection direction = HorizontalDirection.newBuilder().setX(1).build();
         CastRequest directed = request.toBuilder().setDirection(direction).build();
-        assertFailure(casting.cast(host, directed), CAST_ID_CONFLICT, "已另有安排");
+        assertFailure(casting.cast(host, directed), CAST_ID_CONFLICT, "招式状态冲突");
         assertEquals(after, host.current());
     }
 
@@ -369,7 +369,7 @@ public class TechniqueCastingTest {
         assertSuccess(casting.advance(restored), CastPhase.FINISHED);
         assertEquals(0, restored.current().actions().size());
         restored.nowMillis = CAST_END + COOLDOWN - 1;
-        assertFailure(casting.cast(restored, request(before, "early")), COOLING_DOWN, "气息尚未平复");
+        assertFailure(casting.cast(restored, request(before, "early")), COOLING_DOWN, "招式冷却中");
         restored.nowMillis = CAST_END + COOLDOWN;
         assertSuccess(casting.cast(restored, request(before, "ready")), CastPhase.WARMUP);
         assertEquals(COST_QI + COST_QI, restored.store.environmentQi().totalQi(), TOLERANCE);
@@ -459,7 +459,7 @@ public class TechniqueCastingTest {
         BodySnapshot paid = host.current();
         TechniqueReference reference = TechniqueRegistry.reference(second);
         CastRequest secondRequest = request(before, "two").toBuilder().setTechnique(reference).build();
-        assertFailure(casting.cast(host, secondRequest), ALREADY_CASTING, "正运功中");
+        assertFailure(casting.cast(host, secondRequest), ALREADY_CASTING, "正在施放其他招式");
         assertEquals(paid, host.current());
     }
 
@@ -482,7 +482,7 @@ public class TechniqueCastingTest {
         TechniqueReference reference = TechniqueRegistry.reference(second);
         host.nowMillis = first.getActiveEndMillis() - 1;
         CastRequest early = request(before, "early").toBuilder().setTechnique(reference).build();
-        assertFailure(casting.cast(host, early), ALREADY_CASTING, "正运功中");
+        assertFailure(casting.cast(host, early), ALREADY_CASTING, "正在施放其他招式");
         // 这一式没有效果，出招段一结束就是收招段。
         host.nowMillis = first.getActiveEndMillis();
         CastRequest next = request(before, "two").toBuilder().setTechnique(reference).build();
@@ -562,7 +562,7 @@ public class TechniqueCastingTest {
         deadHost.nowMillis = java.util.concurrent.TimeUnit.SECONDS.toMillis((long) LIFESPAN);
         BodySnapshot deadBody = deadHost.inspect().body();
         CastRequest deadRequest = request(deadBody, "dead");
-        assertFailure(casting.cast(new MemoryHost(deadBody), deadRequest), BODY_UNAVAILABLE, "无法运功");
+        assertFailure(casting.cast(new MemoryHost(deadBody), deadRequest), BODY_UNAVAILABLE, "无法施放");
         assertEquals(TechniqueState.read(before).getKnownList(), TechniqueState.read(deadBody).getKnownList());
     }
 
@@ -577,7 +577,7 @@ public class TechniqueCastingTest {
         BodySnapshot before = body(Shape.TENDRIL);
         var host = new MemoryHost(before);
         CastOutcome outcome = new TechniqueCasting(registry(definition)).cast(host, request(before, "force"));
-        assertFailure(outcome, INSUFFICIENT_CAPABILITY, "测试组织出不了这份力：要 " + (int) (STRENGTH + 1) + " N、");
+        assertFailure(outcome, INSUFFICIENT_CAPABILITY, "测试组织力量或爆发不足：需力量 " + (int) (STRENGTH + 1) + "、");
         assertEquals(before, host.current());
         assertEquals(0, host.activitySubmissions);
     }
@@ -592,7 +592,7 @@ public class TechniqueCastingTest {
         host.rejectNextActivity();
         ActiveCast activeCast = TechniqueState.read(host.current()).getActiveCast();
         assertFailure(casting.cancelOnUnload(host, activeCast.getStartedMillis() - 1).outcome(),
-                FRAMEWORK_REJECTED, "身体暂不听使唤");
+                FRAMEWORK_REJECTED, "身体状态暂时无法调整");
         assertEquals(active, host.current());
         assertSuccess(casting.cancelOnUnload(host, activeCast.getStartedMillis() - 1).outcome(),
                 CastPhase.CANCELLED);
@@ -624,7 +624,7 @@ public class TechniqueCastingTest {
         host.rejectNextActivity();
         var casting = new TechniqueCasting(registry(definition));
         CastOutcome failure = casting.cast(host, request(before, "denied"));
-        assertFailure(failure, FRAMEWORK_REJECTED, "身体暂不听使唤");
+        assertFailure(failure, FRAMEWORK_REJECTED, "身体状态暂时无法调整");
         assertEquals(FailureCode.ACCESS_DENIED, failure.getFrameworkFailure());
         assertEquals(before, host.current());
         BindingOutcome binding = TechniqueBinder.bind(before, definition);

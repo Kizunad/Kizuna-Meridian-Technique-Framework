@@ -50,7 +50,7 @@ public final class TechniqueScrollText {
             return List.of("真元：" + qiCost(definition) + "　冷却：" + seconds(definition.getCooldownMillis()) + " 秒",
                     "施放：起手 " + seconds(phases.getWarmupMillis()) + " 秒，按住多久持续多久，松手后收势 "
                             + seconds(phases.getRecoveryMillis()) + " 秒",
-                    "持物：" + heldText(definition) + "　移动：" + decimal(TechniqueMovement.multiplier(definition))
+                    "手持：" + heldText(definition) + "　移动：" + decimal(TechniqueMovement.multiplier(definition))
                             + " 倍　冲刺：否");
         }
         long total = phases.getWarmupMillis() + phases.getActiveMillis() + phases.getRecoveryMillis();
@@ -62,7 +62,7 @@ public final class TechniqueScrollText {
         String dashText = dash ? "是" : "否";
         return List.of("真元：" + qiCost(definition) + "　冷却：" + seconds(definition.getCooldownMillis()) + " 秒",
                 "施放：" + seconds(total) + " 秒（" + phasesText + " 秒）",
-                "持物：" + heldText + "　移动：" + movementText + " 倍　冲刺：" + dashText);
+                "手持：" + heldText + "　移动：" + movementText + " 倍　冲刺：" + dashText);
     }
 
     private static String heldText(TechniqueDefinition definition) {
@@ -82,12 +82,12 @@ public final class TechniqueScrollText {
                 case BOW -> "弓";
                 case CROSSBOW -> "弩";
                 case HELD_SPLASH_BREW -> "喷溅巫药";
-                default -> "需要";
+                default -> "近战兵器";
             };
         }
         boolean held = definition.getEffectsList().stream()
                 .anyMatch(effect -> effect.hasWeaponStrike() || effect.hasBreakBlocks());
-        return held ? "需要" : "不需要";
+        return held ? "近战兵器" : "不限";
     }
 
     public static String summary(TechniqueDefinition definition) {
@@ -114,7 +114,7 @@ public final class TechniqueScrollText {
         // EACH 的实际总额取决于绑定数量，阅读页明确标记每脉费用而不伪造总量。
         var costs = new ArrayList<String>();
         for (var cost : definition.getCost().getQiList()) {
-            String suffix = " 元" + perMeridian(definition, cost);
+            String suffix = " 真元" + perMeridian(definition, cost);
             String attribute = "";
             if (cost.getMatching() == QiCostMatching.ATTRIBUTE_AT_LEAST_PHASE) {
                 // 指定属性的费用标出行名；内置五行之外的属性没有可读名称，只写「指定属性」。
@@ -123,7 +123,7 @@ public final class TechniqueScrollText {
             costs.add(decimal(cost.getAmount().getValue()) + suffix + attribute);
         }
         if (costs.isEmpty()) {
-            return "0 元";
+            return "0 真元";
         }
         return String.join(" + ", costs);
     }
@@ -132,7 +132,7 @@ public final class TechniqueScrollText {
         // 器官费用总由一个器官支付，只有经脉的逐条收费才标记每脉。
         boolean perChannel = cost.getDistribution() == QiDistribution.EACH && definition.getSlotsList().stream()
                 .noneMatch(slot -> slot.getId().equals(cost.getSlotId()) && slot.getModule() == ModuleKind.ORGAN);
-        return perChannel ? "/脉" : "";
+        return perChannel ? "/经脉" : "";
     }
 
     private static String seconds(long millis) {

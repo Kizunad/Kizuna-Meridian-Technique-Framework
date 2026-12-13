@@ -238,7 +238,7 @@ Framework 的现有接口限制及宿主责任见 [宿主与施放流程](Host-I
 | 打断时开始冷却、费用不退 | `TechniqueCastingTest.warmupDamageInterruptsWithoutRefundAndRetainsCooldown`、`TechniqueCastingTest.unloadAndDisconnectCancelWithoutRefundAndKeepCooldown`；`damageUnloadAndDisconnectUnlockAndStopWarmupPresentation` 另核对实际终止时刻加冷却 |
 | 学整卷、前置拒绝、单式记录 | `volumeLearningIsAtomicChecksPrerequisiteAndKeepsSingleTechniqueRecords`：缺前置或宿主拒绝均不部分写入，整卷只提交一次、通知一次、重复幂等 |
 | 单式学习命令兼容 | `singleTechniqueLearningRemainsAvailableAndPartialVolumeDoesNotMeetPrerequisite`：单式仍可学，前置卷全部精确式版本已学才满足 |
-| 双手空与装物容器拒绝 | `emptyHandsAndFilledContainersRejectBeforePaymentWithPlayerReasons`：玩家原因分别为「需要手持物品」「这件物品不能拿来劈」，无扣费或冷却写入 |
+| 双手空与装物容器拒绝 | `emptyHandsAndFilledContainersRejectBeforePaymentWithPlayerReasons`：玩家原因分别为「需要手持物品」「当前手持物品不适用于这一式」，无扣费或冷却写入 |
 | 书级选手顺序 | `handSelectionUsesCategoryThenWearThenMainHandAndSupportsOffHandOnly`：仅副手、泥土对木剑、钻斧对铁斧选副手；双铁斧选主手；无耐久与装物候选正确排除或排后，左主手侧不颠倒逻辑身份 |
 | 起手锁、正常收势解锁 | `movementLocksImmediatelyAndUnlocksAtRecoveryBoundary`：起手立即 LOCK，收势边界 UNLOCK，重复 tick 不重发 |
 | 打断、卸载、下线解锁及表现清理 | `damageUnloadAndDisconnectUnlockAndStopWarmupPresentation`：各入口 STOP/UNLOCK、费用保留、动作释放 |

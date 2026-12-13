@@ -75,7 +75,7 @@ public final class TechniqueGuardStamina {
             var definition = ActionDefinition.newBuilder()
                     .setId(technique.getId())
                     .setVersion(technique.getVersion())
-                    .setDisplayName("守式占用")
+                    .setDisplayName("格挡")
                     .addAllTissueIds(tissues)
                     .build();
             var action = ActivityAction.newBuilder().setInstanceId(instance).setDefinition(definition).build();

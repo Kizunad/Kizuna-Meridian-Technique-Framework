@@ -30,16 +30,16 @@ public final class TechniqueReferenceTextTest {
         List<String> firstLines = TechniqueReferenceText.lines(registry, first);
         assertEquals(TechniqueScrollText.details(first), firstLines.subList(0, 3));
         assertTrue(firstLines.toString(), firstLines.contains("境界：真炁以上"));
-        assertTrue(firstLines.toString(), firstLines.contains("后招：收势时可接后式"));
-        assertTrue(firstLines.stream().noneMatch(line -> line.startsWith("承接：")));
+        assertTrue(firstLines.toString(), firstLines.contains("后续招式：收势时可接后式"));
+        assertTrue(firstLines.stream().noneMatch(line -> line.startsWith("前置招式：")));
 
         List<String> nextLines = TechniqueReferenceText.lines(registry, next);
-        assertTrue(nextLines.toString(), nextLines.contains("承接：只能接在前式的收势后，不能单独起手"));
-        assertTrue(nextLines.stream().noneMatch(line -> line.startsWith("后招：")));
+        assertTrue(nextLines.toString(), nextLines.contains("前置招式：只能接在前式的收势后，不能单独起手"));
+        assertTrue(nextLines.stream().noneMatch(line -> line.startsWith("后续招式：")));
 
         TechniqueDefinition optional = next.toBuilder()
                 .setFollowUp(next.getFollowUp().toBuilder().setOnlyFollowUp(false /* onlyFollowUp */)).build();
-        assertTrue(TechniqueReferenceText.lines(registry, optional).contains("承接：可以接在前式的收势后"));
+        assertTrue(TechniqueReferenceText.lines(registry, optional).contains("前置招式：可以接在前式的收势后"));
     }
 
     @Test
@@ -65,7 +65,7 @@ public final class TechniqueReferenceTextTest {
         TechniqueRegistry registry = TechniqueRegistry.load(addons(), List.of(catalog));
 
         List<String> lines = TechniqueReferenceText.lines(registry, followUp);
-        assertTrue(lines.toString(), lines.contains("承接：只能接在前式或普通攻击被挡下后，不能单独起手"));
+        assertTrue(lines.toString(), lines.contains("前置招式：只能接在前式或普通攻击被挡下后，不能单独起手"));
     }
 
     @Test
@@ -75,7 +75,7 @@ public final class TechniqueReferenceTextTest {
         var outcome = TechniqueBinder.bind(bodySnapshot, definition());
         assertTrue(outcome.toString(), outcome.hasBinding());
         List<String> lines = TechniqueReferenceText.modules(bodySnapshot, outcome.getBinding());
-        assertEquals(List.of("经脉：测试经脉", "筋肉：测试组织", "器官：测试器官"), lines);
+        assertEquals(List.of("经脉：测试经脉", "肌肉：测试组织", "器官：测试器官"), lines);
     }
 
     private static TechniqueDefinition named(TechniqueDefinition definition, String name) {

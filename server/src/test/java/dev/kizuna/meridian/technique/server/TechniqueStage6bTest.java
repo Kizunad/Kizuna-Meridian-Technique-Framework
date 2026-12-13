@@ -304,7 +304,7 @@ public class TechniqueStage6bTest {
         CastRequest standalone = nextRequest(host, "standalone").toBuilder().setEntry(CastEntry.AUTO).build();
         CastOutcome denied = service.cast(ENTITY, standalone);
         assertEquals(TechniqueFailure.FOLLOW_UP_REQUIRED, denied.getFailure());
-        assertEquals("这一式须借前一式的余势施展", denied.getReason());
+        assertEquals("这一式只能接在前置招式后施放", denied.getReason());
         TechniqueDefinition followUpOnly = next();
         FollowUpRules ordinaryRules = followUpOnly.getFollowUp().toBuilder()
                 .setOnlyFollowUp(false /* onlyFollowUp */)

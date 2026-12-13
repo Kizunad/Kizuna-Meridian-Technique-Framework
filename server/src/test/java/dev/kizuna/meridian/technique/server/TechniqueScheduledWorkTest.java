@@ -188,7 +188,7 @@ public final class TechniqueScheduledWorkTest {
         assertFalse(TechniqueAvailability.workable(tired, definition, binding));
         CastOutcome outcome = new TechniqueCasting(registry(definition)).cast(host, request(tired, "tired"));
         assertEquals(TechniqueFailure.INSUFFICIENT_CAPABILITY, outcome.getFailure());
-        assertTrue(outcome.getReason(), outcome.getReason().contains("出不了这份力"));
+        assertTrue(outcome.getReason(), outcome.getReason().contains("力量或爆发不足"));
         assertEquals(tired, host.current());
     }
 

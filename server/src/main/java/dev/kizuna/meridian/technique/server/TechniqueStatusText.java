@@ -46,7 +46,7 @@ public final class TechniqueStatusText {
         // 只列真正改动的属性；缺省或单位倍率不写。
         var peaks = new ArrayList<Peak>();
         addPeak(peaks, "力量", modifier.hasStrengthPeak(), modifier.getStrengthPeak());
-        addPeak(peaks, "功率", modifier.hasBurstPeak(), modifier.getBurstPeak());
+        addPeak(peaks, "爆发", modifier.hasBurstPeak(), modifier.getBurstPeak());
         addPeak(peaks, "耐力", modifier.hasEndurancePeak(), modifier.getEndurancePeak());
         addPeak(peaks, "恢复", modifier.hasRecoveryPeak(), modifier.getRecoveryPeak());
         addPeak(peaks, "动作速度", modifier.hasTempoPeak(), modifier.getTempoPeak());

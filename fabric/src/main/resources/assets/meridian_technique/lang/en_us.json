@@ -39,5 +39,14 @@
   "effect.meridian_technique.dazed": "Dazed",
   "effect.meridian_technique.dazed.description": "A heavy hit to the head leaves your vision swaying and your strikes slow. Wears off on its own shortly.",
   "effect.meridian_technique.winded": "Winded",
-  "effect.meridian_technique.winded.description": "A hard torso hit knocks the wind out of you, halting meditation and slowing stamina and qi recovery. Fades on its own."
+  "effect.meridian_technique.winded.description": "A hard torso hit knocks the wind out of you, halting meditation and slowing stamina and qi recovery. Fades on its own.",
+  "subtitles.meridian_technique.pool.fist": "Fist punches",
+  "subtitles.meridian_technique.pool.palm": "Palm slaps",
+  "subtitles.meridian_technique.pool.leg": "Leg kicks",
+  "subtitles.meridian_technique.pool.blade": "Blade slashes",
+  "subtitles.meridian_technique.pool.sword": "Sword clashes",
+  "subtitles.meridian_technique.pool.polearm": "Polearm strikes",
+  "subtitles.meridian_technique.pool.hammer": "Hammer smashes",
+  "subtitles.meridian_technique.pool.bow": "Bow shoots",
+  "subtitles.meridian_technique.pool.breath": "Deep breathing"
 }

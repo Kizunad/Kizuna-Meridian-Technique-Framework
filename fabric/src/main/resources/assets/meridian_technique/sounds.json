@@ -1,0 +1,108 @@
+{
+  "pool.fist": {
+    "subtitle": "subtitles.meridian_technique.pool.fist",
+    "sounds": [
+      "meridian_technique:pool/fist/swing_a",
+      "meridian_technique:pool/fist/swing_b",
+      "meridian_technique:pool/fist/hit_a",
+      "meridian_technique:pool/fist/hit_b",
+      "meridian_technique:pool/fist/hit_c",
+      "meridian_technique:pool/fist/recover"
+    ]
+  },
+  "pool.palm": {
+    "subtitle": "subtitles.meridian_technique.pool.palm",
+    "sounds": [
+      "meridian_technique:pool/palm/swing_a",
+      "meridian_technique:pool/palm/hit_a",
+      "meridian_technique:pool/palm/hit_b",
+      "meridian_technique:pool/palm/hit_c",
+      "meridian_technique:pool/palm/recover",
+      "meridian_technique:pool/palm/hit_d",
+      "meridian_technique:pool/palm/swing_b"
+    ]
+  },
+  "pool.leg": {
+    "subtitle": "subtitles.meridian_technique.pool.leg",
+    "sounds": [
+      "meridian_technique:pool/leg/swing_a",
+      "meridian_technique:pool/leg/swing_b",
+      "meridian_technique:pool/leg/hit_a",
+      "meridian_technique:pool/leg/hit_b",
+      "meridian_technique:pool/leg/hit_c",
+      "meridian_technique:pool/leg/swing_c",
+      "meridian_technique:pool/leg/swing_d",
+      "meridian_technique:pool/leg/swing_e",
+      "meridian_technique:pool/leg/hit_d",
+      "meridian_technique:pool/leg/hit_e"
+    ]
+  },
+  "pool.blade": {
+    "subtitle": "subtitles.meridian_technique.pool.blade",
+    "sounds": [
+      "meridian_technique:pool/blade/swing_a",
+      "meridian_technique:pool/blade/swing_b",
+      "meridian_technique:pool/blade/hit_a",
+      "meridian_technique:pool/blade/hit_b",
+      "meridian_technique:pool/blade/recover",
+      "meridian_technique:pool/blade/swing_c",
+      "meridian_technique:pool/blade/swing_d",
+      "meridian_technique:pool/blade/swing_e",
+      "meridian_technique:pool/blade/hit_c",
+      "meridian_technique:pool/blade/hit_d"
+    ]
+  },
+  "pool.sword": {
+    "subtitle": "subtitles.meridian_technique.pool.sword",
+    "sounds": [
+      "meridian_technique:pool/sword/swing_a",
+      "meridian_technique:pool/sword/swing_b",
+      "meridian_technique:pool/sword/hit_a",
+      "meridian_technique:pool/sword/hit_b",
+      "meridian_technique:pool/sword/recover"
+    ]
+  },
+  "pool.polearm": {
+    "subtitle": "subtitles.meridian_technique.pool.polearm",
+    "sounds": [
+      "meridian_technique:pool/polearm/swing_a",
+      "meridian_technique:pool/polearm/swing_b",
+      "meridian_technique:pool/polearm/hit_a",
+      "meridian_technique:pool/polearm/hit_b",
+      "meridian_technique:pool/polearm/recover",
+      "meridian_technique:pool/polearm/hit_c",
+      "meridian_technique:pool/polearm/hit_d"
+    ]
+  },
+  "pool.hammer": {
+    "subtitle": "subtitles.meridian_technique.pool.hammer",
+    "sounds": [
+      "meridian_technique:pool/hammer/swing_a",
+      "meridian_technique:pool/hammer/hit_a",
+      "meridian_technique:pool/hammer/hit_b",
+      "meridian_technique:pool/hammer/hit_c",
+      "meridian_technique:pool/hammer/hit_d",
+      "meridian_technique:pool/hammer/hit_e"
+    ]
+  },
+  "pool.bow": {
+    "subtitle": "subtitles.meridian_technique.pool.bow",
+    "sounds": [
+      "meridian_technique:pool/bow/draw_a",
+      "meridian_technique:pool/bow/draw_b",
+      "meridian_technique:pool/bow/release_a",
+      "meridian_technique:pool/bow/release_b",
+      "meridian_technique:pool/bow/hit_a"
+    ]
+  },
+  "pool.breath": {
+    "subtitle": "subtitles.meridian_technique.pool.breath",
+    "sounds": [
+      "meridian_technique:pool/breath/in_a",
+      "meridian_technique:pool/breath/in_b",
+      "meridian_technique:pool/breath/out_a",
+      "meridian_technique:pool/breath/out_b",
+      "meridian_technique:pool/breath/recover"
+    ]
+  }
+}

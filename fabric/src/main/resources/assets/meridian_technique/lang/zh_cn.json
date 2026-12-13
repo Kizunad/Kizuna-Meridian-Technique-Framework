@@ -39,5 +39,14 @@
   "effect.meridian_technique.dazed": "眩晕",
   "effect.meridian_technique.dazed.description": "头上挨了重击，眼前轻轻发晃，出招变慢。过一会儿自己就好。",
   "effect.meridian_technique.winded": "岔气",
-  "effect.meridian_technique.winded.description": "胸腹挨了重击，一口气没接上，运功吐纳被打断，体力和内息恢复慢。过会儿自己就好。"
+  "effect.meridian_technique.winded.description": "胸腹挨了重击，一口气没接上，运功吐纳被打断，体力和内息恢复慢。过会儿自己就好。",
+  "subtitles.meridian_technique.pool.fist": "拳头挥击",
+  "subtitles.meridian_technique.pool.palm": "手掌拍击",
+  "subtitles.meridian_technique.pool.leg": "踢腿扫击",
+  "subtitles.meridian_technique.pool.blade": "刀斧劈砍",
+  "subtitles.meridian_technique.pool.sword": "挥剑交击",
+  "subtitles.meridian_technique.pool.polearm": "枪棍挥打",
+  "subtitles.meridian_technique.pool.hammer": "重锤砸击",
+  "subtitles.meridian_technique.pool.bow": "拉弓放箭",
+  "subtitles.meridian_technique.pool.breath": "吐纳呼吸"
 }

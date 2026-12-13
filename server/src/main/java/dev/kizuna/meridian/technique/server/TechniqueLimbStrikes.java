@@ -111,6 +111,12 @@ public final class TechniqueLimbStrikes {
         if (strike.hasTiming()) {
             TechniqueTimings.validate(strike.getTiming(), "limb_strike.timing");
         }
+        if (strike.hasShove()) {
+            // 站位接管了挪人这件事，旧的击退方式只能是不击退。
+            TechniqueShoves.validate(strike.getShove(), "limb_strike.shove");
+            require(strike.getKnockbackKind() == LegKnockbackKind.NONE, "limb_strike.knockback_kind",
+                    "写了站位的肢击击退方式必须为 NONE");
+        }
         validateAttachments(strike.getAttachmentsList());
         require(!strike.hasDisarm() || strike.getDisarm(), "limb_strike.disarm", "卸兵器只接受 true");
     }

@@ -416,7 +416,7 @@ public final class TechniqueWorldEffects {
     }
 
     private void hitTarget(LivingEntity target, StrikeData data, EffectIntent effect, List<SoundCue> hitSounds) {
-        // 盾、剂量、时机、落点、击退、状态、声音、回报，按这个次序结算一个目标。
+        // 盾、剂量、时机、落点、击退、站位、状态、声音、回报，按这个次序结算一个目标。
         boolean blocked = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
         if (blocked && data.strike().getBreakShield()
                 && data.category().getShieldInteraction() == ShieldInteraction.BREAK_BEFORE_HIT) {
@@ -440,6 +440,7 @@ public final class TechniqueWorldEffects {
         }
         if (damaged && !shielded) {
             TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(effect));
+            TechniqueShoveScope.settle(actor, target, data.strike().getShove(), TechniqueAfflictions.bodyScale(effect));
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     data.strike().getTargetStatusesList(), effect, dose));
         }

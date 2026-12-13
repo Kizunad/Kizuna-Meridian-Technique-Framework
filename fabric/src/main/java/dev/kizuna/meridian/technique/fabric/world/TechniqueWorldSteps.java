@@ -12,6 +12,8 @@ public final class TechniqueWorldSteps {
     private static final double SUPPORT_INSET = 0.01;
     /** 原版普通地面每刻保留的水平速度比例：方块摩擦 0.6 乘空气阻力 0.91。 */
     private static final double GROUND_KEEP = 0.546;
+    /** 空中每刻保留的水平速度比例（只有空气阻力）。 */
+    private static final double AIR_KEEP = 0.91;
 
     private TechniqueWorldSteps() {
         // 只读世界碰撞，不保存实体或位置。
@@ -41,9 +43,34 @@ public final class TechniqueWorldSteps {
         return reached;
     }
 
+    /** 被挪的人能走多远：只量墙，不量脚下，崖边照样推下去。方向没有水平分量时一步也走不了。 */
+    public static double clearance(LivingEntity entity, Vec3 direction, double maximum) {
+        Vec3 heading = direction.multiply(1, 0, 1).normalize();
+        if (heading.lengthSqr() == 0) {
+            return 0;
+        }
+        AABB body = entity.getBoundingBox();
+        int probes = (int) Math.ceil(maximum / PROBE);
+        double reached = 0;
+        for (int index = 1; index <= probes; index++) {
+            double offset = Math.min(index * PROBE, maximum);
+            if (!entity.level().noCollision(entity, body.move(heading.scale(offset)))) {
+                break;
+            }
+            reached = offset;
+        }
+        return reached;
+    }
+
     public static Vec3 velocity(Vec3 direction, double distance, double capPerTick) {
         // 地面上初速度逐刻按固定比例衰减，总位移是初速度除以每刻损失的比例。
-        double speed = Math.min(distance * (1 - GROUND_KEEP), capPerTick);
+        return velocity(direction, distance, capPerTick, true /* grounded */);
+    }
+
+    public static Vec3 velocity(Vec3 direction, double distance, double capPerTick, boolean grounded) {
+        // 腾空的人只受空气阻力、滑得远，按空中的衰减折算，宁可挪得近也不冲过头。
+        double keep = grounded ? GROUND_KEEP : AIR_KEEP;
+        double speed = Math.min(distance * (1 - keep), capPerTick);
         return direction.multiply(1, 0, 1).normalize().scale(speed);
     }
 }

@@ -682,6 +682,24 @@ message LimbStrike {
   // 24–27 号留给四类结算。
   Placement placement = 24; // 落点；和点名部位（17、18 号）不能同时写
   Timing timing = 25; // 时机；写了时机的式必须声明 body_scaling
+  Shove shove = 26; // 站位；击退方式须为 NONE、击退为 0，必须声明 body_scaling
+}
+// 站位：这一下真打中（没被盾挡）以后，改两人的站位。距离随双方身体缩放，上下限在
+// config/meridian-technique-shove.toml。
+enum ShoveKind {
+  SHOVE_KIND_UNSPECIFIED = 0;
+  SHOVE_PUSH = 1; // 逼退：目标沿施放者到目标的方向后退
+  SHOVE_PULL = 2; // 拉近：目标朝施放者挪近，停在贴身前
+  SHOVE_RETREAT = 3; // 拉开：施放者自己沿反方向退开，目标不动
+  SHOVE_TRIP = 4; // 绊倒：目标站不稳（蹲着、腿伤过门槛、正在出腿）就倒地，否则踉跄一下
+  SHOVE_SWAP = 5; // 换位：两人对调位置；有一边放不下就都不动
+}
+message Shove {
+  ShoveKind kind = 1;
+  // METER，(0, 6]。基准格数 × 施放者身体加成 × 双方体型比 × 目标站姿；绊倒和换位不写。
+  Quantity distance = 2;
+  // (0, 5000]。只有绊倒写：倒地的基准毫秒，按施放者身体加成缩放；踉跄取它的一小份（配置里）。
+  int64 down_millis = 3;
 }
 // 时机：这一下打中时，看目标自己那一式走到哪里。窗口取目标当前施放的实际时刻，不写在式上。
 enum TimingKind {
@@ -760,6 +778,7 @@ message WeaponStrike {
   // 32–35 号留给四类结算。
   Placement placement = 32; // 落点：出手那一刻的俯仰决定落在哪个部位组；不写照伤害类型和攻击者偏好
   Timing timing = 33; // 时机；写了时机的式必须声明 body_scaling
+  Shove shove = 34; // 站位；击退须为 0，必须声明 body_scaling
 }
 message WeaponBind {
   StatusBenefit caster = 1;

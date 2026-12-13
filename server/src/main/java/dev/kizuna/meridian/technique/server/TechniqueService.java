@@ -700,6 +700,27 @@ public final class TechniqueService {
         }
     }
 
+    /** 站位用：目标此刻在出一式带腿击的式，还没收完势，单腿撑着。没有身体或不在施放的都不算。 */
+    public boolean kicking(UUID entityUuid) {
+        TechniqueHost host = hosts.resolve(Objects.requireNonNull(entityUuid)).orElse(null);
+        if (host == null) {
+            return false;
+        }
+        try {
+            BodySnapshot body = host.inspect().body();
+            TechniqueProgress progress = TechniqueState.read(body);
+            if (!progress.hasActiveCast()) {
+                return false;
+            }
+            ActiveCast active = progress.getActiveCast();
+            boolean recovering = body.settledAt().elapsedMillis() < active.getRecoveryEndMillis();
+            return recovering && registry.find(active.getRequest().getTechnique())
+                    .filter(TechniqueShoves::kicks).isPresent();
+        } catch (TechniqueErrors.HostRejected exception) {
+            return false;
+        }
+    }
+
     /**
      * 截击：打断指定的那一次施放，只要它还没出第一击；不看那一式可不可被受击打断。
      *

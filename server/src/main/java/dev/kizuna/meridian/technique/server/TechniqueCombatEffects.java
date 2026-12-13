@@ -68,6 +68,13 @@ final class TechniqueCombatEffects {
         if (strike.hasTiming()) {
             TechniqueTimings.validate(strike.getTiming(), "weapon_strike.timing");
         }
+        if (strike.hasShove()) {
+            // 站位接管了挪人这件事，再写原版击退就是两套位移叠在一起。
+            TechniqueShoves.validate(strike.getShove(), "weapon_strike.shove");
+            if (strike.getKnockback().getValue() != 0) {
+                throw TechniqueErrors.invalid("weapon_strike.knockback", "写了站位的兵器击击退必须为 0");
+            }
+        }
         if (strike.hasInjuryOverride() && strike.getInjuryOverride() != InjuryKind.CUTTING
                 && strike.getInjuryOverride() != InjuryKind.BLUNT) {
             throw TechniqueErrors.invalid("injury_override", "未知致伤覆盖");

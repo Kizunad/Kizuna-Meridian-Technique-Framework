@@ -925,6 +925,30 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 - 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声专用的原版声音；加重让 `HitFeel.tier` 往上跳一档，最多到重。
   都不出文字。
 
+## 站位（四类结算之三）
+
+- 目录：`WeaponStrike.shove`（34 号）、`LimbStrike.shove`（26 号），消息 `Shove{kind, distance, down_millis}`。
+  写了站位的式必须声明 `body_scaling`。兵器击的 `knockback` 必须为 0；肢击的 `knockback_kind` 必须为 `NONE`。
+  - `SHOVE_PUSH`（逼退）、`SHOVE_PULL`（拉近）、`SHOVE_RETREAT`（拉开，施放者自己退）：写 `distance`（METER，(0, 6]）。
+  - `SHOVE_TRIP`（绊倒）：写 `down_millis`（(0, 5000]），不写距离。
+  - `SHOVE_SWAP`（换位）：两样都不写。两边都放得下才对调，一边卡墙就都不动。
+- 只在真打中、没被盾挡住以后结算，排在时机的硬直之后、目标状态之前。目标已死不挪。
+- 位移米数 = 基准 × 施放者身体加成 × 体型比 × 目标站姿，总倍数夹在上下限里：
+  - 体型比：施放者碰撞箱体积 ÷ 目标的（宽 × 宽 × 高），夹在上下限里。
+  - 目标站姿：`1 ÷ max(腿的下限, 腿的能力比)`；蹲着再乘蹲姿倍率，正在出腿（施放带腿击的式、还没收完势）再乘出腿倍率。
+  - 拉开只看施放者自己的身体加成，不看对方。拉近最多拉到两人碰撞箱之间只剩 `pull_gap`。
+  - 只量墙不量脚下：被逼到崖边会掉下去。
+- 绊倒：目标站不稳（蹲着、正在出腿、或弱的那条腿能力比低于门槛）就给 `DOWN` 倒地，时长 = 基准 × 施放者身体加成；
+  站得稳只给 `HIT` 踉跄，时长是倒地的 `stumble_ratio`。
+- 配置 `config/meridian-technique-shove.toml`：`min_leg_capability`（0.25）、`unsteady_leg_capability`（0.6）、
+  `crouch_multiplier`（1.3）、`kicking_multiplier`（1.5）、`min_build_ratio`（0.5）、`max_build_ratio`（2）、
+  `min_ratio`（0.25）、`max_ratio`（3）、`stumble_ratio`（0.25）、`pull_gap`（0.4 米）、`movement_multiplier`（0.5）。
+  越界、写错类型开服报错。
+- 腿的能力比由宿主经 `TechniqueShoveScope.LEG_CAPABILITY` 报（人体附属报两条腿里弱的那条的肌肉力量比）；
+  几个宿主都报取最弱的，没人报按 1。
+- 宿主接口：兵器击由功法库自己走；拳脚由宿主在真打中以后调 `TechniqueShoveScope.settle(caster, target, shove, casterScale)`。
+  `meters(...)` 和 `footing(target)` 只读，给测试和 AI 预判用。`TechniqueService.kicking(entityUuid)` 只读。
+
 ## 眩晕与岔气（落点的后果）
 
 - 数据：`ConditionProfile.daze=12`（`Daze`）、`ConditionProfile.winding=13`（`Winding`）。两者都只能写在有害、

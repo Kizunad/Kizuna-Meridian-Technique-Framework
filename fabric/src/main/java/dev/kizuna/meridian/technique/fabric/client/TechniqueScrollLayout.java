@@ -18,6 +18,10 @@ final class TechniqueScrollLayout {
     }
 
     static Geometry calculate(int screenWidth, int screenHeight) {
+        return calculate(screenWidth, screenHeight, 0);
+    }
+
+    static Geometry calculate(int screenWidth, int screenHeight, int contentBottomInset) {
         // 缩放后画布始终居中，纸面和正文区域按同一变换计算。
         float availableWidth = Math.max(0, screenWidth - SCREEN_MARGIN_COUNT * SCREEN_MARGIN);
         float availableHeight = Math.max(0, screenHeight - SCREEN_MARGIN_COUNT * SCREEN_MARGIN);
@@ -26,7 +30,7 @@ final class TechniqueScrollLayout {
         float originY = (screenHeight - CANVAS_HEIGHT * scale) / SCREEN_MARGIN_COUNT;
         Bounds background = screenBounds(originX, originY, scale, BACKGROUND);
         Bounds paper = screenBounds(originX, originY, scale, PAPER);
-        Bounds content = screenBounds(originX, originY, scale, CONTENT);
+        Bounds content = screenBounds(originX, originY, scale, content(contentBottomInset));
         return new Geometry(scale, originX, originY, background, paper, content);
     }
 
@@ -39,9 +43,18 @@ final class TechniqueScrollLayout {
         return new Bounds(screenLeft, screenTop, screenRight, screenBottom);
     }
 
+    static Bounds content(int bottomInset) {
+        // 纸面底部要放提示行时，正文视口按提示占的高度上收；不放时与 CONTENT 相同。
+        return new Bounds(CONTENT.left(), CONTENT.top(), CONTENT.right(), CONTENT.bottom() - bottomInset);
+    }
+
     static int visibleRows(int fontHeight) {
+        return visibleRows(fontHeight, 0);
+    }
+
+    static int visibleRows(int fontHeight, int bottomInset) {
         // 只容纳完整字高；字体高于视口时不能错误地显示一行。
-        int textHeight = CONTENT.height();
+        int textHeight = content(bottomInset).height();
         if (fontHeight > textHeight) {
             return 0;
         }

@@ -33,6 +33,9 @@ final class TechniqueScrollScreen extends Screen {
     private static final float TITLE_SCALE = 1.25f;
     private static final float HINT_SCALE = 0.7f;
     private static final int HINT_Y = 225;
+    private static final int HINT_LINE_HEIGHT = 7;
+    private static final int HINT_GAP = 3;
+    private static final int HINT_BOTTOM_MARGIN = 3;
     private static final int BUTTON_Y = 242;
     private static final int BUTTON_WIDTH = 96;
     private static final int BUTTON_HEIGHT = 24;
@@ -41,6 +44,8 @@ final class TechniqueScrollScreen extends Screen {
     private Identifier background;
     private List<ContentRow> contentRows = List.of();
     private int scrollOffset;
+    private List<FormattedCharSequence> hintLines = List.of();
+    private List<String> detailTexts = List.of();
     private boolean announced;
 
     TechniqueScrollScreen(TechniqueScrollCatalog.Scroll scroll) {
@@ -73,7 +78,8 @@ final class TechniqueScrollScreen extends Screen {
     @Override
     protected void init() {
         // resize 时重算纸面视口和文字换行，保留有效滚动位置。
-        layout = TechniqueScrollLayout.calculate(width, height);
+        hintLines = paperHintLines();
+        layout = TechniqueScrollLayout.calculate(width, height, hintInset());
         background = background();
         contentRows = contentRows();
         scrollOffset = Math.min(scrollOffset, maximumScrollOffset());
@@ -178,10 +184,20 @@ final class TechniqueScrollScreen extends Screen {
         // 名称、说明和数值共用目录投影，式之间留空行，正文不加粗。
         int textWidth = TechniqueScrollLayout.CONTENT.width();
         var rows = new ArrayList<ContentRow>();
+        var details = new ArrayList<String>();
         List<String> prerequisites = scroll.prerequisites();
         if (!prerequisites.isEmpty()) {
+            // 前置卷名先查 volume.<命名空间>.<路径>，缺键用目录卷名；分隔符也走语言键。
+            List<String> ids = scroll.volume().getPrerequisiteVolumeIdsList();
+            var names = new ArrayList<String>();
+            for (int index = 0; index < prerequisites.size(); index++) {
+                String fallback = prerequisites.get(index);
+                names.add(index < ids.size() ? TechniqueScrollText.name(TechniqueScrollText.key("volume", ids.get(index)),
+                        fallback, Language.getInstance()::getOrDefault) : fallback);
+            }
+            String separator = Language.getInstance().getOrDefault(TechniqueScrollText.PREFIX + "list_separator", "、");
             Component label = Component.translatable("screen.meridian_technique.prerequisites")
-                    .append(String.join("、", prerequisites));
+                    .append(String.join(separator, names));
             appendWrapped(rows, label, textWidth, BODY_COLOR);
         }
         for (var technique : scroll.techniques()) {
@@ -189,13 +205,19 @@ final class TechniqueScrollScreen extends Screen {
             String key = TechniqueScrollText.key("technique", technique.reference().getId());
             String name = TechniqueScrollText.name(key, technique.fallbackName(), Language.getInstance()::getOrDefault);
             appendWrapped(rows, Component.literal(name), textWidth, BODY_COLOR);
-            appendWrapped(rows, Component.literal(technique.description()), textWidth, DESCRIPTION_COLOR);
-            for (String detail : TechniqueScrollText.details(technique.definition())) {
-                appendWrapped(rows, Component.literal(detail), textWidth, DESCRIPTION_COLOR);
+            // 说明先查 technique.<命名空间>.<路径>.description，没有译文就原样显示目录里的说明。
+            String description = TechniqueScrollText.description(technique.reference().getId(),
+                    technique.description(), Language.getInstance()::getOrDefault);
+            appendWrapped(rows, Component.literal(description), textWidth, DESCRIPTION_COLOR);
+            for (var detail : TechniqueScrollText.detailLines(technique.definition())) {
+                Component line = TechniqueScrollItem.text(detail);
+                details.add(line.getString());
+                appendWrapped(rows, line, textWidth, DESCRIPTION_COLOR);
             }
         }
         appendWrapped(rows, Component.empty(), textWidth, BODY_COLOR);
         appendWrapped(rows, TechniqueScrollItem.slotHelp(), textWidth, DESCRIPTION_COLOR);
+        detailTexts = List.copyOf(details);
         return List.copyOf(rows);
     }
 
@@ -205,9 +227,24 @@ final class TechniqueScrollScreen extends Screen {
             rows.add(new ContentRow(FormattedCharSequence.EMPTY, color));
             return;
         }
-        for (FormattedCharSequence line : font.split(text, textWidth)) {
-            rows.add(new ContentRow(line, color));
+        if (!plain(text)) {
+            for (FormattedCharSequence line : font.split(text, textWidth)) {
+                rows.add(new ContentRow(line, color));
+            }
+            return;
         }
+        // 无样式的正文走带禁则的折行：句读不落行首，数字不和单位拆开。
+        for (String line : TechniqueScrollWrap.lines(text.getString(), textWidth, font::width)) {
+            rows.add(new ContentRow(line.isEmpty() ? FormattedCharSequence.EMPTY
+                    : Component.literal(line).getVisualOrderText(), color));
+        }
+    }
+
+    private static boolean plain(Component text) {
+        // 带颜色、粗体之类样式的文字仍交原版折行，免得丢样式。
+        return text.visit((style, segment) -> style.isEmpty()
+                ? java.util.Optional.<Boolean>empty() : java.util.Optional.of(Boolean.TRUE),
+                net.minecraft.network.chat.Style.EMPTY).isEmpty();
     }
 
     private void drawTitle(GuiGraphicsExtractor graphics) {
@@ -225,14 +262,51 @@ final class TechniqueScrollScreen extends Screen {
         matrices.popMatrix();
     }
 
-    private void drawFooter(GuiGraphicsExtractor graphics) {
-        // 小字提示跟随背包与使用键改绑，常驻于纸面正文以外。
-        Component hint = Component.translatable("screen.meridian_technique.close_hint",
+    private Component hint() {
+        // 小字提示跟随背包与使用键改绑。
+        return Component.translatable("screen.meridian_technique.close_hint",
                 minecraft.options.keyInventory.getTranslatedKeyMessage(),
                 minecraft.options.keyUse.getTranslatedKeyMessage());
+    }
+
+    private List<FormattedCharSequence> paperHintLines() {
+        // 提示按原字号一行放得进纸宽时照旧画在纸外（中文就是这样，位置不变）；
+        // 放不下（例如英文）时不再缩到看不清，而是按原字号在纸宽内折行，画进纸面底部。
+        Component hint = hint();
+        int paperWidth = TechniqueScrollLayout.PAPER.width();
+        if (font.width(hint) * HINT_SCALE <= paperWidth) {
+            return List.of();
+        }
+        return List.copyOf(font.split(hint, (int) (paperWidth / HINT_SCALE)));
+    }
+
+    private int hintInset() {
+        // 纸内提示每行占一个缩放后的行高，再和正文隔开一点。
+        if (hintLines.isEmpty()) {
+            return 0;
+        }
+        return hintLines.size() * HINT_LINE_HEIGHT + HINT_BOTTOM_MARGIN + HINT_GAP;
+    }
+
+    private void drawFooter(GuiGraphicsExtractor graphics) {
+        var matrices = graphics.pose();
+        if (!hintLines.isEmpty()) {
+            int top = TechniqueScrollLayout.PAPER.bottom() - HINT_BOTTOM_MARGIN - hintLines.size() * HINT_LINE_HEIGHT;
+            for (int index = 0; index < hintLines.size(); index++) {
+                FormattedCharSequence line = hintLines.get(index);
+                int lineWidth = font.width(line);
+                matrices.pushMatrix();
+                matrices.translate(TechniqueScrollLayout.CANVAS_WIDTH / CENTER_DIVISOR,
+                        top + index * HINT_LINE_HEIGHT);
+                matrices.scale(HINT_SCALE, HINT_SCALE);
+                graphics.text(font, line, -lineWidth / CENTER_DIVISOR, 0, DESCRIPTION_COLOR, false /* shadow */);
+                matrices.popMatrix();
+            }
+            return;
+        }
+        Component hint = hint();
         int textWidth = Math.max(1, font.width(hint));
         float fit = Math.min(HINT_SCALE, TechniqueScrollLayout.PAPER.width() / (float) textWidth);
-        var matrices = graphics.pose();
         matrices.pushMatrix();
         matrices.translate(TechniqueScrollLayout.CANVAS_WIDTH / CENTER_DIVISOR, HINT_Y);
         matrices.scale(fit, fit);
@@ -249,7 +323,7 @@ final class TechniqueScrollScreen extends Screen {
         matrices.identity();
         graphics.enableScissor(content.left(), content.top(), content.right(), content.bottom());
         matrices.popMatrix();
-        int visibleRows = TechniqueScrollLayout.visibleRows(font.lineHeight);
+        int visibleRows = TechniqueScrollLayout.visibleRows(font.lineHeight, hintInset());
         for (int row = 0; row < visibleRows; row++) {
             int contentIndex = scrollOffset + row;
             if (contentIndex >= contentRows.size()) {
@@ -265,8 +339,32 @@ final class TechniqueScrollScreen extends Screen {
 
     private int maximumScrollOffset() {
         // 短卷轴保持顶部对齐，长正文最多滚到最后一行。
-        int visibleRows = TechniqueScrollLayout.visibleRows(font.lineHeight);
+        int visibleRows = TechniqueScrollLayout.visibleRows(font.lineHeight, hintInset());
         return Math.max(0, contentRows.size() - visibleRows);
+    }
+
+    /** 验收用：正文每行的纯文字，断言英文下不夹汉字。 */
+    List<String> rowTexts() {
+        var texts = new ArrayList<String>();
+        for (ContentRow row : contentRows) {
+            var builder = new StringBuilder();
+            row.text().accept((index, style, codePoint) -> {
+                builder.appendCodePoint(codePoint);
+                return true;
+            });
+            texts.add(builder.toString());
+        }
+        return List.copyOf(texts);
+    }
+
+    /** 验收用：每式下面数值行（按当前语言）的整行文字。 */
+    List<String> detailTexts() {
+        return detailTexts;
+    }
+
+    /** 验收用：提示行是否折进了纸面（放不下一行时）。 */
+    boolean hintOnPaper() {
+        return !hintLines.isEmpty();
     }
 
     private record ContentRow(FormattedCharSequence text, int color) {}

@@ -213,6 +213,16 @@ ESC、合上按钮、纸面外点击、背包键、右键和使用键均可关�
 背景完整等比绘制，标题与正文均限定在原图中央公共留白区（横向 320–1216、纵向 176–848 像素）内。
 鼠标滚轮可浏览较长内容。背景只影响阅读展示，不作为学习前置。
 
+阅读页的双语规则（12-14）：式说明先查 `technique.<namespace>.<path>.description`（式短名键加 `.description`），
+没有这条就原样显示目录 `presentation.description`，所以没译的说明在英文下回落中文、不显示键名或空白。
+内容仓的这条键由 `scripts/content_lang.py sync` 按目录写：有英文才同时写 zh_cn（取目录原文，逐字相同）和
+en_us，没英文两边都不写；目录说明改了而译文没跟上时两边都删掉。`content_lang.py check` 校验成对、zh 与目录一致、
+en 不含汉字；`technique_card.py gen` 末尾自动调 sync。前置卷名查 `volume.<namespace>.<path>`，缺键用目录卷名。
+每式下面三行数值、物品提示的「境界，费用」摘要由 `TechniqueScrollText.detailLines`/`summaryLine` 投影成
+`text.meridian_technique.*` 可翻译文字（键 + 中文模板 + 参数，参数可嵌套）；zh_cn 的模板与代码里的中文回落逐字相同，
+中文画面不变。纸面下方的关闭提示按原字号一行放得进纸宽时照旧画在纸外；放不下（如英文）时在纸宽内折行，
+画进纸面底部，正文视口相应上收。
+
 合上控件使用 `assets/meridian_technique/textures/gui/scroll/close_button.png`，96×72 纵向三帧，
 依次为常态、悬停、按下；不使用原版按钮皮肤，文字与无障碍提示仍使用原版控件输入语义。
 素材由 CPA `gpt-image-2.5-flare` 生成纸签原图，去品红背景、裁切、最近邻缩为 96×24，

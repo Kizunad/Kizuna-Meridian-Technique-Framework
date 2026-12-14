@@ -32,6 +32,12 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
     private static final double SCROLL_DOWN = -1;
     private static final String LIGHT = "meridian_basic_techniques:light_step_volume_scroll";
     private static final String UPPER = "meridian_door_breaker:upper_scroll";
+    private static final String ZH = "zh_cn";
+    /** clientTest 资源 assets/meridian_basic_techniques/lang/en_us.json 里的假译文（zh_cn.json 配的是目录原文）。 */
+    private static final String FIXTURE_DESCRIPTION = "Fixture text for the scroll test";
+    private static final String EN = "en_us";
+    private static final java.util.regex.Pattern CJK =
+            java.util.regex.Pattern.compile("[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\u3000-\\u303f\\uff00-\\uffef]");
     private static final Path SCREENS = Path.of("../scroll-screens");
     private static final Path REPORT = Path.of("../clienttest-results.txt");
     private static final List<Scene> SCENES = List.of(
@@ -43,7 +49,12 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
             new Scene("upper-end-3", UPPER, GUI_THREE, SCROLL_TO_END),
             new Scene("peddler-road-2", "meridian_peddler:road_scroll", GUI_TWO, 0),
             new Scene("peddler-ambush-2", "meridian_peddler:ambush_scroll", GUI_TWO, 0),
-            new Scene("peddler-journey-2", "meridian_peddler:journey_scroll", GUI_TWO, 0));
+            new Scene("peddler-journey-2", "meridian_peddler:journey_scroll", GUI_TWO, 0),
+            // 英文：三个仓的卷轴，说明、数值行、提示都不能夹汉字，提示折进纸面（CONTENT-EN-1214）。
+            new Scene("en-light-step-2", LIGHT, GUI_TWO, 0, EN),
+            new Scene("en-upper-2", UPPER, GUI_TWO, 0, EN),
+            new Scene("en-peddler-road-2", "meridian_peddler:road_scroll", GUI_TWO, 0, EN),
+            new Scene("en-upper-3", UPPER, GUI_THREE, 0, EN));
     private int ticks;
     private int frames;
     private int sceneIndex;
@@ -56,7 +67,11 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
     private int toastFrames;
     private CompletableFuture<Void> reload;
 
-    private record Scene(String name, String item, int scale, int scroll) { }
+    private record Scene(String name, String item, int scale, int scroll, String language) {
+        Scene(String name, String item, int scale, int scroll) {
+            this(name, item, scale, scroll, ZH);
+        }
+    }
 
     @Override
     public void onInitializeClient() {
@@ -109,7 +124,16 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
                 closeInputsVerified = true;
                 return;
             }
-            prepare(client, SCENES.get(sceneIndex));
+            Scene scene = SCENES.get(sceneIndex);
+            if (!client.options.languageCode.equals(scene.language())) {
+                // 换语言后重载资源，下一轮 tick 再开页。
+                client.options.languageCode = scene.language();
+                client.getLanguageManager().setSelected(scene.language());
+                reload = client.reloadResourcePacks();
+                return;
+            }
+            prepare(client, scene);
+            verifyText(scene);
         } catch (Exception failure) {
             finish(failure.toString());
         }
@@ -128,6 +152,40 @@ public final class TechniqueScrollClientTest implements ClientModInitializer {
             shown.mouseScrolled(x, y, 0, SCROLL_DOWN);
         }
         frames = 0;
+    }
+
+    private void verifyText(Scene scene) {
+        // 中文：提示照旧在纸外（画面与改前相同）。英文：正文每行都不夹汉字，提示折进纸面。
+        if (scene.language().equals(ZH)) {
+            if (shown.hintOnPaper()) {
+                throw new IllegalStateException("中文提示不该挪进纸面：" + scene.name());
+            }
+            // 夹具的 zh_cn 配了和目录逐字相同的说明：缺了它，中文会回落到 en_us 的假译文。
+            String zhPage = String.join("", shown.rowTexts());
+            if (zhPage.contains(FIXTURE_DESCRIPTION)) {
+                throw new IllegalStateException("中文页显示了英文假译文（" + scene.name() + "）");
+            }
+            for (String row : shown.rowTexts()) {
+                if (!row.isEmpty() && "，。、；：！？）」』》".indexOf(row.charAt(0)) >= 0) {
+                    throw new IllegalStateException("中文行首是标点（" + scene.name() + "）：" + row);
+                }
+            }
+            return;
+        }
+        // 真实卷轴的说明 0.1.1 还没有英文（回落中文），只断言数值行；说明的回落机制用夹具里的假译文验：
+        // clientTest 资源给轻步配了一条 en_us 说明键，阅读页要显示它而不是目录里的中文。
+        for (String detail : shown.detailTexts()) {
+            if (CJK.matcher(detail).find()) {
+                throw new IllegalStateException("英文卷轴的数值行还有中文（" + scene.name() + "）：" + detail);
+            }
+        }
+        String page = String.join(" ", shown.rowTexts()).replaceAll("\\s+", " ");
+        if (scene.item().equals(LIGHT) && !page.contains(FIXTURE_DESCRIPTION)) {
+            throw new IllegalStateException("英文下没有用说明键的译文（" + scene.name() + "）：" + shown.rowTexts());
+        }
+        if (!shown.hintOnPaper()) {
+            throw new IllegalStateException("英文提示没有折进纸面：" + scene.name());
+        }
     }
 
     private void capture() {

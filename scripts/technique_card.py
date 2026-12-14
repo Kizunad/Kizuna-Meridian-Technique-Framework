@@ -2002,6 +2002,10 @@ def generate(book, rules, pa, tree, clocks, nums, text):
         merge_values(tree, tree.resources / "data" / tag_ns / "tags/item" / f"{tag_path}.json", book.weapon_items)
     scrolls_tag(book, tree)
     write_lang(book, tree)
+    # 卷轴说明键 technique.<ns>.<式>.description：zh_cn 取目录说明原文，en_us 取 .note 的英文；
+    # 没英文就两边都不写，阅读页回落目录里的中文（content_lang.py）。
+    import content_lang
+    content_lang.sync(book.repo, write=tree.write)
     mod_json(book, tree)
     humanoid_file(book, tree)
     spec = book.gametest

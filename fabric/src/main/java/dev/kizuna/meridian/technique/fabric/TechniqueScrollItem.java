@@ -183,13 +183,36 @@ public final class TechniqueScrollItem extends Item {
     private static Component techniqueLine(TechniqueScrollCatalog.NamedTechnique technique) {
         // 「金臂：游炁，金行真元 0.3」；补充说明键为式短名键加 .note，缺键时不显示，不影响其他书。
         String key = TechniqueScrollText.key("technique", technique.reference().getId());
+        // 冒号、逗号和费用都走语言键，英文下不夹中文标点；中文缺键回落与原来逐字相同。
         MutableComponent line = Component.translatableWithFallback(key, technique.fallbackName()).copy()
-                .append("：" + TechniqueScrollText.summary(technique.definition()));
+                .append(Component.translatableWithFallback(TechniqueScrollText.PREFIX + "summary.colon", "："))
+                .append(text(TechniqueScrollText.summaryLine(technique.definition())));
         String noteKey = key + ".note";
         if (Language.getInstance().has(noteKey)) {
-            line.append("，").append(Component.translatable(noteKey));
+            line.append(Component.translatableWithFallback(TechniqueScrollText.PREFIX + "summary.comma", "，"))
+                    .append(Component.translatable(noteKey));
         }
         return line;
+    }
+
+    /** 把目录投影的可翻译文字转成组件：有译文用译文，缺键时按中文模板回落，中文显示逐字不变。 */
+    public static MutableComponent text(TechniqueScrollText.Line line) {
+        if (line.joined()) {
+            MutableComponent joined = Component.empty();
+            for (int index = 0; index < line.args().size(); index++) {
+                if (index > 0) {
+                    joined.append(line.zh());
+                }
+                joined.append(argument(line.args().get(index)));
+            }
+            return joined;
+        }
+        Object[] arguments = line.args().stream().map(TechniqueScrollItem::argument).toArray();
+        return Component.translatableWithFallback(line.key(), line.zh(), arguments);
+    }
+
+    private static Component argument(Object value) {
+        return value instanceof TechniqueScrollText.Line nested ? text(nested) : Component.literal(String.valueOf(value));
     }
 
     private MutableComponent techniqueNames() {

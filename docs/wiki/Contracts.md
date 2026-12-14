@@ -185,6 +185,10 @@ Fabric 在两端模组初始化时读取 `fabric.mod.json` 的 `custom["meridian
 `meridian_tag.<namespace>.<path>`（人体的在 Human 仓），多个标签或缺键时写 `tooltip.meridian_technique.scroll.any_meridian`。
 整本书共通的话写在 `book.<namespace>.<path>.note`，只属于一卷的话（比如这一卷从哪儿得来）写在
 `volume.<namespace>.<path>.note`，各占一行，缺键不显示。
+客户端按屏幕排这张说明（`TechniqueScrollTooltipFit`）：比「界面宽 − 8」宽的行按字体折行，放得下的行不动；
+折完超过「(界面高 − 6) ÷ 10」行时，保留卷名、前面几行和最后的学习提示，中间略去，
+在略去处插一行 `tooltip.meridian_technique.scroll.truncated`（`%s` 是略去的行数）。
+这样无论鼠标停在哪儿，原版悬浮框都不出屏幕。
 式短名使用 `technique.<namespace>.<path>`，路径中的 `/` 转成 `.`；缺键时使用
 `presentation.display_name`（Protobuf 字段 5），旧目录缺省时显示「未命名招式」，不显示资源 ID。
 `presentation.description` 单独保存完整说明。内容包提供 zh_cn/en_us 的式、书、卷和卷轴物品名称；

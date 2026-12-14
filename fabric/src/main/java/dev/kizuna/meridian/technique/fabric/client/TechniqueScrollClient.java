@@ -32,6 +32,7 @@ public final class TechniqueScrollClient implements ClientModInitializer {
         TechniqueStatusParticlesClient.initialize();
         TechniqueCastStatusClient.initialize();
         TechniqueVolumeSourcesClient.initialize();
+        TechniqueScrollTooltipFit.initialize();
         LEARNED.register(scroll -> Minecraft.getInstance().gui.setScreen(new TechniqueScrollScreen(scroll)));
         ClientPlayNetworking.registerGlobalReceiver(TechniqueScrollNetworking.LEARNED,
                 (payload, context) -> notifyLearned(payload.volume()));

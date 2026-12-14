@@ -10,6 +10,7 @@
       "dev.kizuna.meridian.technique.fabric.client.TechniqueLeapClientTest",
       "dev.kizuna.meridian.technique.fabric.client.TechniqueStatusRestartClientTest"],
     "fabric-client-gametest": ["dev.kizuna.meridian.technique.fabric.client.TechniqueStatusClientTest",
-      "dev.kizuna.meridian.technique.fabric.client.TechniqueAfflictionClientTest"]
+      "dev.kizuna.meridian.technique.fabric.client.TechniqueAfflictionClientTest",
+      "dev.kizuna.meridian.technique.fabric.client.TechniqueScrollTooltipClientTest"]
   }
 }

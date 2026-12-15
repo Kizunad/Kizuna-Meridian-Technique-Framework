@@ -751,7 +751,7 @@ message WeaponStrike {
   Quantity knockback = 8; // RATIO，[0, 10]，交由宿主换算击退
   optional bool can_two_hand = 9;
   Quantity two_hand_multiplier = 10; // RATIO，不能双手时为 1
-  optional bool break_shield = 11; // 配合命中物品类别的 shield_interaction
+  optional bool break_shield = 11; // 配合命中物品类别的 shield_interaction；写了的式所在书须有放行破盾的类，破法可按式覆盖（36 号）
   optional InjuryKind injury_override = 12; // 缺省沿用物品类别；叩击可声明 BLUNT
   optional bool last_strike = 13; // 最后一次打击扣耐久，挥空也扣
   optional int32 durability_base = 14; // 各次打击一致，乘书级耐久倍率
@@ -779,6 +779,9 @@ message WeaponStrike {
   Placement placement = 32; // 落点：出手那一刻的俯仰决定落在哪个部位组；不写照伤害类型和攻击者偏好
   Timing timing = 33; // 时机；写了时机的式必须声明 body_scaling
   Shove shove = 34; // 站位；击退须为 0，必须声明 body_scaling
+  // 按式指定破盾的破法：持物所在类放行破盾（不是 NO_SHIELD_BREAK）时取这一项，不写取类上的。
+  // 物品定破不破，式定怎么破。只有 break_shield=true 能写，只能是 BREAK_BEFORE_HIT 或 COOLDOWN_AFTER_BLOCK。
+  optional ShieldInteraction shield_interaction = 36;
 }
 message WeaponBind {
   StatusBenefit caster = 1;

@@ -7,6 +7,9 @@ docs/form-types/card-format.md。数值从 form_type_defaults.toml（回归中�
 
     technique_card.py check <书目录>                     只校验式卡
     technique_card.py gen   <书目录> [--pa PA仓] [--dry]  生成（幂等；已有的语言键值不动）
+    technique_card.py gen   <书目录> --check             不写文件；生成物和已提交的不逐字节一致就列出来、退出 1
+                                                        （生成物只认式卡：谁手改了生成物，这一步当场红）
+    technique_card.py gen   <内容仓>/docs/cards --check  同上，逐本核这个目录下的每一部书（内容仓的 check 任务用）
     technique_card.py verify <书目录> [--pa PA仓] [--human 人体仓]
                                                         结构检查：生成物和式卡一致、语言成对无占位、图标齐且不重样、
                                                         剪辑主副手齐且时刻对得上、手别前缀已登记；有错退出 1
@@ -44,18 +47,25 @@ FORM_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "dist
                "two_hand", "lunge", "body", "deviation", "ai", "follow_up", "note", "name_hint", "statuses", "strike_kind",
                "element", "tissue", "peaks",
                "arm", "knockback_kind", "lift_speed", "knockback_when_blocked", "penetration", "damage_type", "aim",
-               "interruptible", "twist", "leg", "placement"}
+               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing"}
 # 拳掌（limb_strike 分支，12-04）：书写 kind = "fist" 和书级 arm_rules，卷 family = "拳掌"；只认这些字段。
 FIST = "拳掌"
 FIST_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "lunge", "deviation",
                "ai", "follow_up", "note", "name_hint", "arm", "knockback_kind", "lift_speed", "knockback_when_blocked",
-               "penetration", "damage_type", "aim", "interruptible", "twist", "leg", "placement", "body", "statuses"}
+               "penetration", "damage_type", "aim", "interruptible", "twist", "leg", "placement", "body", "statuses",
+               "shove", "timing"}
 ARMS = ("FRONT_ARM", "REAR_ARM", "BOTH_ARMS")
 # 拳掌书里的腿法式（12-05）：族表 [family."拳掌".leg] 标了的式型写 leg（不写 arm），出 limb_strike 的 leg 分支，书要有 leg_rules。
 LEGS = ("FRONT_LEG", "REAR_LEG", "BOTH_LEGS")
 STRIKE_KINDS = ("cutting", "piercing", "blunt")
 KNOCKBACK_KINDS = ("NONE", "PUSH", "SIDEWAYS", "TRIP", "DOWN", "LIFT")
 AIMS = ("torso", "head_neck")
+# 站位、时机结算（Framework proto Shove、Timing）：式卡 shove = { kind = "SHOVE_PUSH", distance = 1.2 } 等，timing 同理。
+SHOVES = {"SHOVE_PUSH": {"distance"}, "SHOVE_PULL": {"distance"}, "SHOVE_RETREAT": {"distance"},
+          "SHOVE_TRIP": {"down_millis"}, "SHOVE_SWAP": set()}
+TIMINGS = {"INTERCEPT": {"stagger_millis"}, "PUNISH": {"punish_multiplier", "stagger_millis"}}
+# 书级音效：book.toml 写 sound = { volume, pitch, jitter } 就每式在出手那一刻放 <ns>:technique.<式>（内功在起式）。
+SOUND_FIELDS = {"volume", "pitch", "jitter"}
 # 落点（Technique b865ba4，proto Placement）：按出手时的俯仰落到部位组；main 必填，low、high 不写等于 main。
 PLACEMENT_GROUPS = ("head", "torso", "arms", "legs")
 PLACEMENT_FIELDS = ("main", "low", "high")
@@ -128,6 +138,10 @@ class Form:
     leg: str = ""  # 拳掌书的腿法式：FRONT_LEG / REAR_LEG / BOTH_LEGS（和 arm 二选一）
     placement: dict | None = None  # 落点：{ main, low, high }
     strike_kind: str = ""  # 这一式的伤害类别，盖过书级（刀背拍、刀面砸写 blunt）
+    # 破盾的破法：缺省是被盾挡住后让盾进冷却；连盾带人劈开、撞开的重手写 break_through = true，先破盾、这一下照样打到人。
+    break_through: bool = False
+    shove: dict | None = None  # 站位结算：写了就这一下击退出 0（拳掌击退方式出 NONE），人由 shove 推拉绊换
+    timing: dict | None = None  # 时机结算：截击等
 
     @property
     def inner(self):
@@ -169,6 +183,7 @@ class Book:
     playstyle: str = ""  # 一部书的打法特点（总表卡首那一句）
     backlash: dict = None  # 残本代价：{ route = "INJURY_ROUTE_MERIDIAN" }，每式写 caster_cost
     leg_rules: dict = None  # 有腿法式的拳掌书：{ require_grounded, base_damage, armor_damage, durability_cost }
+    sound: dict = None  # 书级音效：{ volume, pitch, jitter }，见 SOUND_FIELDS
 
     @property
     def inner(self):
@@ -210,7 +225,8 @@ def load_book(directory):
                 head.get("catalog", f"data/{head['namespace']}/{head['book']}.txtpb"), head.get("handed_prefix", []),
                 head["gametest"], head.get("humanoid", []), [], head.get("lore", ""),
                 head.get("weapon_items", []), head.get("strike_kind", ""), head.get("injury_kind", "CUTTING"), kind,
-                head.get("arm_rules"), head.get("playstyle", ""), head.get("backlash"), head.get("leg_rules"))
+                head.get("arm_rules"), head.get("playstyle", ""), head.get("backlash"), head.get("leg_rules"),
+                head.get("sound"))
     for path in sorted(directory.glob("*.card.toml")):
         book.volumes.append(load_volume(path))
     book.volumes.sort(key=lambda v: v.order)
@@ -249,7 +265,8 @@ def load_volume(path):
                           raw.get("knockback_kind", ""), raw.get("lift_speed"), raw.get("knockback_when_blocked", True),
                           raw.get("penetration"), raw.get("damage_type", ""), raw.get("aim", "torso"),
                           raw.get("interruptible", True), raw.get("twist"), data["family"] == FIST, raw.get("leg", ""),
-                          raw.get("placement"), raw.get("strike_kind", "")))
+                          raw.get("placement"), raw.get("strike_kind", ""), raw.get("break_through", False),
+                          raw.get("shove"), raw.get("timing")))
     sources = data.get("sources", [])
     for form in forms:
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
@@ -370,6 +387,22 @@ def placement_of(form):
             if source in form.twist}
 
 
+def shield_text(form, plain="是", none=""):
+    """文档里写破盾：挡后让盾进冷却写 plain，连盾带人先破后打另注。"""
+    if not form.break_shield:
+        return none
+    if form.break_through:
+        return plain + "（连盾带人）"
+    return plain
+
+
+def weapon_shield(book):
+    """书上兵器类的破盾放行：书里有破盾的式才放行，缺省破法是挡后冷却；没有就不破（Framework 加载时会拒绝写了破盾却不放行的书）。"""
+    if any(f.break_shield for v in book.volumes for f in v.forms):
+        return "COOLDOWN_AFTER_BLOCK"
+    return "NO_SHIELD_BREAK"
+
+
 def placement_lines(form):
     placement = placement_of(form)
     if not placement:
@@ -420,6 +453,7 @@ def check_book(book, rules):
         errors.append(f"式 ID 重复：{dup}")
     volume_ids = {v.id for v in book.volumes}
     errors += backlash_errors(book, rules)
+    errors += sound_errors(book)
     for volume in book.volumes:
         if (volume.family == INNER) != book.inner:
             errors.append(f"{volume.id}：内功卷只能放在 kind = \"inner\" 的书里，兵器卷不能放进内功书")
@@ -471,6 +505,7 @@ def check_book(book, rules):
                 errors.append(f"{where}：身体加成系数范围要包住 1")
             errors += status_errors(form, rules, where)
             errors += placement_errors(form, where)
+            errors += settle_errors(form, where)
             if form.strike_kind and form.strike_kind not in STRIKE_KINDS:
                 errors.append(f"{where}：strike_kind 应取 {STRIKE_KINDS}")
             if form.two_hand is not None:
@@ -479,10 +514,76 @@ def check_book(book, rules):
                 errors.append(f"{where}：two_hand 不进流水线（Framework 主线不许显式主副手伤害身份配双手握持，开服即报错）")
             if form.lunge and not 0 < form.lunge.get("distance", 0) <= 4:
                 errors.append(f"{where}：lunge.distance 要在 (0, 4] 格")
+            if form.break_through and not form.break_shield:
+                errors.append(f"{where}：break_through 只给破盾的式（break_shield = true）")
             if volume.realm == "凡人" and (form.break_shield or form.lunge):
                 errors.append(f"{where}：凡人卷只收肌肉做功的单纯打击（规划 39 §2.2），破盾和位移放到游炁卷以上")
             errors += twist_errors(form, book, where)
     return errors
+
+def settle_errors(form, where):
+    """站位、时机结算：只认框架有的种类，每种只写它该有的数。"""
+    errors = []
+    for name, table, value in (("shove", SHOVES, form.shove), ("timing", TIMINGS, form.timing)):
+        if value is None:
+            continue
+        kind = value.get("kind")
+        if kind not in table:
+            errors.append(f"{where}：{name}.kind 应为 {sorted(table)}")
+            continue
+        wrong = set(value) - {"kind"} ^ table[kind]
+        if wrong:
+            errors.append(f"{where}：{name} {kind} 要写且只写 {sorted(table[kind])}")
+    return errors
+
+
+def sound_event_ids(book):
+    """内容仓 assets/<ns>/sounds.json 里登记的声音事件名。"""
+    path = book.repo / "fabric/src/main/resources/assets" / book.namespace / "sounds.json"
+    return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
+
+
+def sound_errors(book):
+    """书级音效：三个数都要写；每式的 technique.<式> 事件要在 sounds.json 里登记。"""
+    if book.sound is None:
+        return []
+    if set(book.sound) != SOUND_FIELDS:
+        return [f"book.toml 的 sound 要写且只写 {sorted(SOUND_FIELDS)}"]
+    events = sound_event_ids(book)
+    return [f"{v.id}/{f.id}：sounds.json 没登记 technique.{f.id}" for v in book.volumes for f in v.forms
+            if f"technique.{f.id}" not in events]
+
+
+def sound_lines(book, form, at):
+    """书写了 sound 时，这一式在 at 毫秒放自己的声音事件。"""
+    if book.sound is None:
+        return []
+    s = book.sound
+    return ["  effects {", f"    at_millis: {at}", "    sound {",
+            f'      sound_id: "{book.namespace}:technique.{form.id}" anchor: CASTER',
+            f"      volume {{ value: {num(s['volume'])} unit: RATIO }} pitch {{ value: {num(s['pitch'])} unit: RATIO }} "
+            f"pitch_jitter {{ value: {num(s['jitter'])} unit: RATIO }}", "    }", "  }"]
+
+
+def settle_lines(form):
+    """站位、时机结算两行（写在打击块里 dedup_group 后面）。"""
+    lines = []
+    if form.shove:
+        kind = form.shove["kind"]
+        if "distance" in form.shove:
+            lines.append(f"      shove {{ kind: {kind} distance {{ value: {num(form.shove['distance'])} unit: METER }} }}")
+        elif "down_millis" in form.shove:
+            lines.append(f"      shove {{ kind: {kind} down_millis: {form.shove['down_millis']} }}")
+        else:
+            lines.append(f"      shove {{ kind: {kind} }}")
+    if form.timing:
+        timing = form.timing
+        punish = ""
+        if "punish_multiplier" in timing:
+            punish = f" punish_multiplier {{ value: {num(timing['punish_multiplier'])} unit: RATIO }}"
+        lines.append(f"      timing {{ kind: {timing['kind']}{punish} stagger_millis: {timing['stagger_millis']} }}")
+    return lines
+
 
 def twist_errors(form, book, where):
     """伤害之外的事：书写了 playstyle 就每个打人的式都要有，格式照总表。"""
@@ -973,20 +1074,27 @@ def definition(book, volume, form, clock, n, rules, text):
         lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
                      f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
+    lines += sound_lines(book, form, clock.warmup)
     two_hand = form.two_hand is not None
+    # 框架规矩：写了 shove 的打击击退须为 0，人由站位结算挪；式卡里的 knockback 照旧管 no_knockback 标签。
+    knockback = 0 if form.shove else form.knockback
     lines += ["  effects {", f"    at_millis: {clock.warmup}", "    weapon_strike {", "      shape: SECTOR",
               f"      distance {{ value: {num(n.distance)} unit: METER }}",
               f"      angle {{ value: {num(n.angle)} unit: DEGREE }}",
               f"      facing_offset {{ value: {num(form.facing)} unit: DEGREE }}",
               f"      multiplier {{ value: {n.multiplier:.2f} unit: RATIO }}",
               f"      maximum_targets: {form.targets}", f"      cast_target_limit: {form.targets}",
-              f"      knockback {{ value: {num(form.knockback)} unit: RATIO }}",
+              f"      knockback {{ value: {num(knockback)} unit: RATIO }}",
               f"      can_two_hand: {'true' if two_hand else 'false'}",
               f"      two_hand_multiplier {{ value: {num(form.two_hand or 1)} unit: RATIO }}",
               f"      break_shield: {'true' if form.break_shield else 'false'}", "      last_strike: true",
               "      durability_base: 1", f"      shield_cooldown_millis: {2000 if form.break_shield else 0}",
-              "      shield_break_millis: 0", f'      dedup_group: "{form.id}"',
-              f'      main_hand_damage_type_id: "{fid}_main_hand"', f'      off_hand_damage_type_id: "{fid}_off_hand"']
+              f"      shield_break_millis: {5000 if form.break_through else 0}", f'      dedup_group: "{form.id}"']
+    lines += settle_lines(form)
+    lines += [f'      main_hand_damage_type_id: "{fid}_main_hand"', f'      off_hand_damage_type_id: "{fid}_off_hand"']
+    if form.break_through:
+        # 书上的兵器类缺省挡后冷却，这一式按式改成先破盾再打（Framework WeaponStrike.shield_interaction）。
+        lines.append("      shield_interaction: BREAK_BEFORE_HIT")
     lines += placement_lines(form)
     if effects:
         lines += target_status_lines(form)
@@ -1025,6 +1133,7 @@ def buff_definition(book, volume, form, clock, n, rules, text):
              f"      amount {{ value: {num(n.qi)} unit: QI }}", "      distribution: BY_BALANCE", "    }", "  }",
              f"  phases {{ warmup_millis: {clock.warmup} active_millis: 0 recovery_millis: {clock.recovery} "
              "interruptible_by_damage: true }", f"  cooldown_millis: {n.cooldown}",
+             *sound_lines(book, form, 0),
              "  effects {", "    at_millis: 0",
              f'    presentation {{ id: "{book.presentation_namespace}:{form.clip}" duration: UNTIL_RECOVERY_END start_millis: 0 }}',
              "  }",
@@ -1099,7 +1208,10 @@ def limb_definition(book, volume, form, clock, n, rules, text):
         lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
                      f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
-    kind = limb_knockback_kind(form)
+    lines += sound_lines(book, form, clock.warmup)
+    # 写了 shove：击退方式 NONE、击退 0（框架规矩）；no_knockback 标签照旧按式卡的击退方式算。
+    kind = "NONE" if form.shove else limb_knockback_kind(form)
+    knockback = 0 if form.shove else form.knockback
     lines += ["  effects {", f"    at_millis: {clock.warmup}", "    limb_strike {",
               f"      shape: {'SINGLE_TARGET' if form.targets == 1 else 'SECTOR'}",
               f"      facing: {'STRIKE_BACKWARD' if form.facing == 180 else 'STRIKE_FORWARD'}",
@@ -1109,11 +1221,12 @@ def limb_definition(book, volume, form, clock, n, rules, text):
               f"      maximum_targets: {form.targets}", f"      cast_target_limit: {form.targets}",
               f"      leg: {form.leg}" if form.leg else f"      arm: {form.arm}",
               f'      damage_type_id: "{limb_damage_type(book, form)}"',
-              f"      knockback_kind: {kind}", f"      knockback {{ value: {num(form.knockback)} unit: RATIO }}"]
+              f"      knockback_kind: {kind}", f"      knockback {{ value: {num(knockback)} unit: RATIO }}"]
     if kind == "LIFT":
         lines.append(f"      lift_speed {{ value: {num(form.lift_speed)} unit: METERS_PER_SECOND }}")
     lines += [f"      knockback_when_blocked: {'true' if form.knockback_when_blocked else 'false'}",
               "      last_strike: true", f'      dedup_group: "{form.id}"']
+    lines += settle_lines(form)
     if form.penetration:
         lines.append("      penetration {")
         for key in ("organ_share", "armor_multiplier"):
@@ -1160,8 +1273,8 @@ def catalog(book, clocks, nums, rules, text):
             f'    refusals {{ reason: "你得握住兵器，才能出招。" translation_key: "{book.refusal_key}" }}',
             "    categories {", '      id: "weapon"', f'      item_tags: "{book.weapon_tag}"', "      selection_priority: 0",
             "      base_damage_source: ITEM_ATTACK_DAMAGE", "      base_damage { value: 1 unit: RATIO }",
-            f"      injury_kind: {book.injury_kind}", "      shield_interaction: NO_SHIELD_BREAK", "      can_break_doors: false",
-            "    }", "    categories {", '      id: "other_items"', "      selection_priority: 1",
+            f"      injury_kind: {book.injury_kind}", f"      shield_interaction: {weapon_shield(book)}",
+            "      can_break_doors: false", "    }", "    categories {", '      id: "other_items"', "      selection_priority: 1",
             "      base_damage_source: FIXED_DAMAGE", "      base_damage { value: 0 unit: DAMAGE_POINT }",
             "      injury_kind: BLUNT", "      shield_interaction: NO_SHIELD_BREAK", "      can_break_doors: false", "    }",
             "    durability { multiplier { value: 1 unit: RATIO } }", "    selection_order: CATEGORY_PRIORITY",
@@ -1292,8 +1405,11 @@ def damage_files(book, tree, nums, forms):
     merge_values(tree, tags / "melee.json", [x for _, m, o in hands for x in (m, o)])
     merge_values(tree, tags / "prepaid_melee.json", [x for _, m, o in hands for x in (m, o)])
     merge_values(tree, tags / "off_hand.json", [o for _, _, o in hands])
-    # 通用格挡只接头和躯干；不进 aim/torso 的式每击随机选点，落到四肢格挡接不住（手册「做过的人踩过的坑」）。
-    merge_values(tree, tags / "aim/torso.json", [x for _, m, o in hands for x in (m, o)])
+    # 通用格挡只接头和躯干；不进 aim/torso 或 aim/head_neck 的式每击随机选点，落到四肢格挡接不住（手册「做过的人踩过的坑」）。
+    for aim in AIMS:
+        values = [x for f, m, o in hands if f.aim == aim for x in (m, o)]
+        if values:
+            merge_values(tree, tags / f"aim/{aim}.json", values)
     for kind in STRIKE_KINDS:
         values = [x for f, m, o in hands if (f.strike_kind or book.strike_kind or nums[f.id].kind) == kind for x in (m, o)]
         if values:
@@ -1893,7 +2009,7 @@ def report(book, clocks, nums, rules):
             lunge = f"{form.lunge['distance']} 格" if form.lunge else ""
             lines.append(f"| {volume.id} | {form.id} | {form.type} | {form.role} | `{form.clip}` | {c.warmup}/{c.recovery} | "
                          f"{n.cooldown} | {n.multiplier:.2f} | {form.targets} | {num(n.distance)}/{num(n.angle)}°/{num(form.facing)}° | "
-                         f"{num(form.knockback)} | {'是' if form.break_shield else ''} | {lunge} | "
+                         f"{num(form.knockback)} | {shield_text(form)} | {lunge} | "
                          f"{num(n.arm_watts)} W × {n.work_seconds} s | {body_text(body_of(form, rules))} | {'；'.join(n.notes)} |")
     lines += ["", "## 整卷占用率 U（规划 39 §2.1）", "", "| 卷 | U | 节奏档目标 |", "|---|---|---|"]
     target = {"快兵": "0.4–0.7", "重兵": "0.9–1.3"}
@@ -2052,7 +2168,7 @@ def lore_facts(book, nums, clocks, used):
                 continue
             facts = [f"式名照用「{form.name_hint}」" if form.name_hint else "", f"式型 {form.type}", f"动作：{form.note}" if form.note else "", f"{form.targets} 人",
                      f"够 {num(n.distance)} 格、扇面 {num(n.angle)}°", "打身后" if abs(form.facing) >= 150 else
-                     ("打身侧" if form.facing else ""), "击退" if form.knockback else "", "破盾" if form.break_shield else "",
+                     ("打身侧" if form.facing else ""), "击退" if form.knockback else "", shield_text(form, "破盾", ""),
                      (f"出招时{ {'BACKWARD': '向后撤', 'TOWARD_TARGET': '朝对手扑'}.get(form.lunge.get('direction'), '向前跨')}"
                       f" {form.lunge['distance']} 格") if form.lunge else "",
                      "可双手握剑加力" if form.two_hand else "",
@@ -2077,6 +2193,21 @@ def used_names(repo):
     return names
 
 
+def check_all(cards, args):
+    """逐本跑 gen --check（各开一个进程，一本出错不挡别的本），返回退出码。"""
+    books = sorted(p.parent for p in cards.glob("*/book.toml"))
+    if not books:
+        print(f"{cards} 下没有书（*/book.toml）")
+        return 1
+    failed = []
+    for book in books:
+        command = [sys.executable, str(Path(__file__).resolve()), "gen", str(book), "--check", "--pa", str(args.pa)]
+        if subprocess.call(command) != 0:
+            failed.append(book.name)
+    print(f"生成物核对：{len(books)} 部书，" + (f"不一致 {len(failed)} 部：{'、'.join(failed)}" if failed else "全部一致"))
+    return 1 if failed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("check", "gen", "verify", "lore"))
@@ -2084,11 +2215,14 @@ def main():
     parser.add_argument("--pa", type=Path, default=PA_DEFAULT)
     parser.add_argument("--human", type=Path, default=HUMAN_DEFAULT)
     parser.add_argument("--dry", action="store_true")
+    parser.add_argument("--check", action="store_true", help="gen：只核对生成物和仓里的一致，不一致退出 1")
     parser.add_argument("--out", type=Path, help="lore：稿子写到哪")
     parser.add_argument("--apply", type=Path, help="lore：把选定的 JSON 稿写进语言键（只换占位，已有的值不动，除非 --force）")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
     rules = Rules.load()
+    if args.command == "gen" and args.check and not (Path(args.book) / "book.toml").exists():
+        sys.exit(check_all(Path(args.book), args))
     try:
         book = load_book(args.book)
         if args.command == "check":
@@ -2102,7 +2236,7 @@ def main():
         errors = check_book(book, rules)
         if errors:
             sys.exit("式卡有错，先改：\n" + "\n".join(errors))
-        tree = Tree(book.repo, dry=args.dry)
+        tree = Tree(book.repo, dry=args.dry or args.check)
         if args.command == "lore" and args.apply:
             draft = json.loads(re.sub(r"^```\w*\n|\n```$", "", args.apply.read_text(encoding="utf-8").strip()))
             keys = set(lang_keys(book))
@@ -2115,6 +2249,12 @@ def main():
             print("写进语言键：" + "、".join(str(p.relative_to(book.repo)) for p in tree.written))
             return
         clocks, nums, text = compute(book, rules, args.pa, tree)
+        if args.command == "gen" and args.check:
+            generate(book, rules, args.pa, tree, clocks, nums, text)
+            stale = [str(p.relative_to(book.repo)) for p in tree.written]
+            for path in stale:
+                print(f"{book.id}：{path} 和式卡生成的不一致（手改过生成物，或改了式卡没重跑 gen）")
+            sys.exit(1 if stale else 0)
         if args.command == "gen":
             generate(book, rules, args.pa, tree, clocks, nums, text)
             for path in tree.written:

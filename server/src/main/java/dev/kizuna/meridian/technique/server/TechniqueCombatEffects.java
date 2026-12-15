@@ -2,6 +2,7 @@ package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BreakBlocks;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryKind;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ShieldInteraction;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.StrikeShape;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueEffect;
@@ -246,6 +247,20 @@ final class TechniqueCombatEffects {
         millis(breakMillis, "shield_break_millis");
         if (!strike.getBreakShield() && (cooldownMillis != 0 || breakMillis != 0)) {
             throw TechniqueErrors.invalid("shield_cooldown_millis", "不破盾时不能声明盾冷却");
+        }
+        validateShieldOverride(strike);
+    }
+
+    private static void validateShieldOverride(WeaponStrike strike) {
+        // 按式指定的破法只给破盾的打击用，而且只能是两种真破法之一；不破盾的值写在类上就够了。
+        if (!strike.hasShieldInteraction()) {
+            return;
+        }
+        ShieldInteraction mode = strike.getShieldInteraction();
+        boolean breaks = mode == ShieldInteraction.BREAK_BEFORE_HIT || mode == ShieldInteraction.COOLDOWN_AFTER_BLOCK;
+        if (!strike.getBreakShield() || !breaks) {
+            throw TechniqueErrors.invalid("weapon_strike.shield_interaction",
+                    "只有破盾的打击能按式指定破法，且只能是 BREAK_BEFORE_HIT 或 COOLDOWN_AFTER_BLOCK");
         }
     }
 

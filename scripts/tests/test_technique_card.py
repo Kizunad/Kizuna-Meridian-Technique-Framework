@@ -333,6 +333,76 @@ class GeneratorTest(unittest.TestCase):
         java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
         self.assertNotIn("TechniqueLingering", java)
 
+    def test_book_sound_lands_at_strike_and_needs_registered_events(self):
+        # 书级音效（Story 417974c 手接的公共池音效收进式卡）：每式出手那一刻放 technique.<式>，事件要在 sounds.json。
+        (self.book / "book.toml").write_text(BOOK.replace("schema = 1\n", "schema = 1\nsound = { volume = 0.7, pitch = 1, "
+                                                          "jitter = 0.05 }\n"), encoding="utf-8")
+        sounds = self.repo / "fabric/src/main/resources/assets/demo/sounds.json"
+        sounds.write_text('{"technique.demo_thrust": {}}', encoding="utf-8")
+        errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+        self.assertIn("sounds.json 没登记 technique.demo_sweep", errors)
+        self.assertNotIn("demo_thrust", errors)
+        sounds.write_text('{"technique.demo_thrust": {}, "technique.demo_sweep": {}}', encoding="utf-8")
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        _, _, clocks, _ = self.gen()
+        catalog = parse((self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8"))
+        for definition in catalog["definitions"]:
+            form = definition["id"][0].split(":", 1)[1]
+            played = [e for e in definition["effects"] if "sound" in e]
+            self.assertEqual(len(played), 1)
+            self.assertEqual(played[0]["at_millis"], [str(clocks[form].warmup)])
+            self.assertEqual(played[0]["sound"][0]["sound_id"], [f"demo:technique.{form}"])
+
+    def test_shove_and_timing_settle_with_zero_knockback(self):
+        # 站位、时机结算（hammer_hook、kaishan_push 等原先手改的）：式卡 shove、timing 出到打击块，写了 shove 击退出 0。
+        def write(extra):
+            card = VOLUME.replace('knockback = 0.5', f'knockback = 0.5\n{extra}')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertIn("shove.kind 应为", write('shove = { kind = "SHOVE_FLY" }'))
+        self.assertIn("要写且只写 ['distance']", write('shove = { kind = "SHOVE_PULL" }'))
+        self.assertIn("要写且只写 ['stagger_millis']", write('timing = { kind = "INTERCEPT", distance = 1 }'))
+        self.assertIn("要写且只写 ['punish_multiplier', 'stagger_millis']", write('timing = { kind = "PUNISH", stagger_millis = 1 }'))
+        self.assertEqual(write('shove = { kind = "SHOVE_PULL", distance = 1 }\n'
+                               'timing = { kind = "INTERCEPT", stagger_millis = 600 }'), "")
+        self.gen()
+        catalog = parse((self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8"))
+        strikes = [e["weapon_strike"][0] for d in catalog["definitions"] for e in d["effects"] if "weapon_strike" in e]
+        self.assertNotIn("shove", strikes[0])
+        self.assertEqual(strikes[1]["shove"][0]["kind"], ["SHOVE_PULL"])
+        self.assertEqual(strikes[1]["timing"][0]["stagger_millis"], ["600"])
+        self.assertEqual(strikes[1]["knockback"][0]["value"], ["0"])
+
+    def test_head_neck_aim_goes_to_its_own_tag_only(self):
+        # 瞄颈的式进 aim/head_neck，不再一律进 aim/torso（Story 87da824 手挪过的四式）。
+        card = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\naim = "head_neck"')
+        (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+        self.gen()
+        tags = self.repo / "fabric/src/main/resources/data/meridian/tags/damage_type/aim"
+        self.assertIn("demo:demo_thrust_main_hand", (tags / "head_neck.json").read_text(encoding="utf-8"))
+        torso = (tags / "torso.json").read_text(encoding="utf-8")
+        self.assertNotIn("demo:demo_thrust_main_hand", torso)
+        self.assertIn("demo:demo_sweep_main_hand", torso)
+
+    def test_gen_check_goes_red_on_a_hand_edited_output(self):
+        # gen --check：生成物和式卡生成的逐字节一致才过；手改一处当场红，还原后又过。
+        self.gen()
+        script = str(Path(tc.__file__).resolve())
+        def check(target):
+            return subprocess.run([sys.executable, script, "gen", str(target), "--check", "--pa", str(self.pa)],
+                                  capture_output=True, text=True)
+        self.assertEqual(check(self.book).returncode, 0, check(self.book).stdout)
+        catalog = self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb"
+        original = catalog.read_text(encoding="utf-8")
+        catalog.write_text(original.replace("maximum_targets: 1", "maximum_targets: 2", 1), encoding="utf-8")
+        red = check(self.book)
+        self.assertEqual(red.returncode, 1)
+        self.assertIn("demo_sword.txtpb 和式卡生成的不一致", red.stdout, red.stderr)
+        self.assertEqual(check(self.repo / "docs/cards").returncode, 1)
+        catalog.write_text(original, encoding="utf-8")
+        self.assertEqual(check(self.repo / "docs/cards").returncode, 0)
+
     def test_existing_files_only_grow_and_second_run_writes_nothing(self):
         self.gen()
         res = self.repo / "fabric/src/main/resources"

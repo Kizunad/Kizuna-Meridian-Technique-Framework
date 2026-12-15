@@ -148,6 +148,17 @@ final class TechniqueGroups {
             if (!definitions.containsKey(reference) || previous != null) {
                 throw TechniqueErrors.invalid("techniques[" + index + "]", "单式版本不存在、重复或同时属于多卷");
             }
+            validateShieldBreak(books.get(bookId), definitions.get(reference), index);
+        }
+    }
+
+    private static void validateShieldBreak(TechniqueBook book, TechniqueDefinition definition, int index) {
+        // 式上写了破盾，书里却没有一个持物类放行破盾，这一下在游戏里永远破不了盾，加载时拒绝。
+        boolean breaksShield = definition.getEffectsList().stream()
+                .anyMatch(effect -> effect.hasWeaponStrike() && effect.getWeaponStrike().getBreakShield());
+        if (breaksShield && !TechniqueShieldModes.anyBreaks(book.getHeldItemRules())) {
+            throw TechniqueErrors.invalid("techniques[" + index + "]",
+                    "式写了 break_shield，但书里没有放行破盾的持物类：" + definition.getId());
         }
     }
 

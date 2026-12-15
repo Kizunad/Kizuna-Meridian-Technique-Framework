@@ -310,7 +310,8 @@ Framework 的标签是开放字符串，没有标签注册或模板枚举 API。
 | `maximum_targets/cast_target_limit` | 显式整数，1 ≤ 每击上限 ≤ 整次不同目标上限 ≤ 128；各击整次上限一致 |
 | `dedup_group` | 必填，1–256 位局部标识 `[a-z0-9_.-]+`；同次施放内同组每目标一次，不同组可重复命中 |
 | `can_two_hand/two_hand_multiplier` | 显式开关，倍率 `RATIO`，(0, 10]；不可双手时必须为 1 |
-| `break_shield` | 显式开关；启用后结合物品类别的 `shield_interaction`，不自行改变类别 |
+| `break_shield` | 显式开关；启用后结合物品类别的 `shield_interaction`，不自行改变类别。写了的式所在书须至少有一个持物类放行破盾（不是 `NO_SHIELD_BREAK`），否则整份目录加载失败 |
+| `shield_interaction` | 可省略，按式指定破法：只有 `break_shield=true` 能写，只能是 `BREAK_BEFORE_HIT/COOLDOWN_AFTER_BLOCK`。持物所在类放行破盾时取这一项，类不放行仍不破；物品定破不破，式定怎么破 |
 | `shield_break_millis/shield_cooldown_millis` | 显式毫秒，[0, 86400000]；不破盾时两者为 0；分别用于先破盾及挡后冷却 |
 | `injury_override` | 可省略，提供时只能为 `CUTTING/BLUNT`；缺省沿用物品类别 |
 | `last_strike/durability_base` | 显式开关与基数 [1, 1024]；仅整式最后一次打击为 true，各击耐久基数一致 |

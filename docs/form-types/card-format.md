@@ -6,6 +6,12 @@
 
 一部书一个目录：`<内容仓>/docs/cards/<书>/`，里面一份 `book.toml`，每卷一份 `<卷>.card.toml`。放 `docs/`：式卡是设计输入，不进 JAR。生成器另写一份 `generated.md`（数值、占用率、来源一览），合前看它。
 
+## 生成物只认式卡
+
+生成的目录、标签、语言键之外的文件（目录 txtpb、伤害类型、GameTest、`generated.md`）不手改：要改什么就改式卡或流水线规矩，再重跑 `gen`。`gen <书目录> --check` 不写文件，只核对重跑出来的和仓里的是否逐字节一致，不一致就列出文件、退出 1；给 `<内容仓>/docs/cards` 就逐本核全部书。Story 的 `check` 任务（`checkCards`）每次构建都跑它，手改过生成物或改了式卡、换了剪辑没重跑 `gen`，构建当场红。
+
+12-16 以前 Story 有三类手改：公共池音效（417974c）、几式的站位和时机结算、瞄颈式的 `aim` 标签。现在分别由书级 `sound`、式卡 `shove` 和 `timing`、式卡 `aim` 产出。
+
 ## book.toml
 
 | 字段 | 含义 |
@@ -18,6 +24,7 @@
 | `catalog` | 目录文件，缺省 `data/<命名空间>/<书>.txtpb` |
 | `lore` | 给 Gemini 的书况一段话：题材、剑意、和哪部书区分、能不能用传统式名 |
 | `humanoid` | 学卷表：`{ species, tier = "wandering_qi"/"true_qi", volume, chance }` 的数组；同物种同档里前置卷写在前面 |
+| `sound` | 书级音效 `{ volume, pitch, jitter }`：写了就每式在出手那一刻（内功在起式）放自己的声音事件 `<命名空间>:technique.<式>`，锚在施放者。事件要在内容仓 `assets/<命名空间>/sounds.json` 登记，没登记 `check` 报错。不写不出音效 |
 | `[gametest]` | `dir`、`package`、`class`：生成的 GameTest 放哪（现在只有 Story 仓的模板） |
 
 注意 TOML 的顺序：`humanoid`、`lore` 这些顶层键要写在 `[gametest]` 表**之前**，写在后面会被当成 `gametest` 的子键。
@@ -46,7 +53,11 @@
 | `targets` | 目标上限 | 1 |
 | `distance`、`angle`、`facing` | 打击扇区；`distance` 不写按式型距离中心 × 偏离，`angle` 不写按 pipeline.toml 的式型缺省；`facing` 90 打身侧、180 打身后 | 见左 |
 | `knockback` | 击退倍率 | 0 |
-| `break_shield` | 破盾（挡后盾冷却 2 秒） | false |
+| `break_shield` | 破盾：被盾挡住后让盾冷却 2 秒。书里有一式写了，生成的兵器类就放行破盾（`COOLDOWN_AFTER_BLOCK`），否则不放行 | false |
+| `break_through` | 只配 `break_shield`：连盾带人的重手，先破盾（盾停 5 秒）、这一下照样打到人，生成 `shield_interaction: BREAK_BEFORE_HIT` 写在这一下上 | false |
+| `shove` | 站位结算（Framework `Shove`）：`{ kind = "SHOVE_PUSH"/"SHOVE_PULL"/"SHOVE_RETREAT", distance = 格 }`、`{ kind = "SHOVE_TRIP", down_millis }`、`{ kind = "SHOVE_SWAP" }`，写在这一下的打击块里。写了以后这一下击退出 0（拳掌击退方式出 `NONE`），人由站位结算推、拉、绊、换；式卡里的 `knockback` 只管 `no_knockback` 标签。拳掌式也能写 | 无 |
+| `timing` | 时机结算（Framework `Timing`）：截击 `{ kind = "INTERCEPT", stagger_millis }`，对方起手窗口内打中就打断；加重 `{ kind = "PUNISH", punish_multiplier = (1, 3], stagger_millis }`，对方收势里打中伤害乘倍率。拳掌式也能写 | 无 |
+| `aim` | 伤害标签 `aim/<aim>`：`torso` 或 `head_neck`（瞄颈、点喉的式）。兵器式主副手两个身份都进这一个标签 | torso |
 | `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
 | `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |
 | `body` | 身体加成：`{ muscles = ["arm","core","legs"], ability = "force"/"burst"/"endurance", range = [下, 上] }`。不写按 pipeline.toml 的式型缺省，带上步的另加腿和爆发。**必须能落到非空**（用户 12-03）。`pipeline.toml` 的 `[catalog] effects_fields` 打开时写进目录 `body_scaling`（12-10 已打开）：arm 读持剑臂槽、legs 读双腿槽（没上步的加一个可选腿槽，伤了腿照样能出招，不收腿的体力），core 人体仓还没有躯干肌肉标签、暂不读；能力取第一项。起手时冻结系数，现在缩放挂状态的强度和时长 | 按式型 |

@@ -17,6 +17,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages;
 import dev.kizuna.meridian.technique.server.TechniqueService.StrikeOutcome;
 import dev.kizuna.meridian.technique.server.TechniqueService.StrikeReport;
 import dev.kizuna.meridian.technique.server.TechniqueStrikeTargets;
+import dev.kizuna.meridian.technique.server.TechniqueShieldModes;
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -418,8 +419,8 @@ public final class TechniqueWorldEffects {
     private void hitTarget(LivingEntity target, StrikeData data, EffectIntent effect, List<SoundCue> hitSounds) {
         // 盾、剂量、时机、落点、击退、站位、状态、声音、回报，按这个次序结算一个目标。
         boolean blocked = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
-        if (blocked && data.strike().getBreakShield()
-                && data.category().getShieldInteraction() == ShieldInteraction.BREAK_BEFORE_HIT) {
+        ShieldInteraction mode = TechniqueShieldModes.mode(data.category(), data.strike());
+        if (blocked && mode == ShieldInteraction.BREAK_BEFORE_HIT) {
             disableShield(target, data.strike().getShieldBreakMillis());
         }
         // 先破盾的一击，盾已放下就不算挡住；26.2 的 hurtServer 被盾整下接住也返回 true，挂状态要另看这一项。
@@ -430,8 +431,7 @@ public final class TechniqueWorldEffects {
         boolean damaged = TechniqueTimingScope.during(target, data.source(), judgement,
                 () -> TechniquePlacementScope.land(actor, target, data.source(), data.strike().getPlacement(),
                         () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose)));
-        if (blocked && data.strike().getBreakShield()
-                && data.category().getShieldInteraction() == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
+        if (blocked && mode == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
             disableShield(target, data.strike().getShieldCooldownMillis());
         }
         if (damaged && data.strike().getKnockback().getValue() > 0) {

@@ -2,6 +2,11 @@ package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.core.Anatomy;
 import dev.kizuna.meridian.core.BodySnapshot;
+import dev.kizuna.meridian.core.MeridianOpening;
+import dev.kizuna.meridian.core.MeridianState;
+import dev.kizuna.meridian.core.Qi;
+import dev.kizuna.meridian.core.QiAccounting;
+import dev.kizuna.meridian.core.QiInventory;
 import dev.kizuna.meridian.core.TissueCapabilities;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import dev.kizuna.meridian.protocol.pb.BodyMessages;
@@ -9,6 +14,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.*;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -94,11 +100,10 @@ public final class TechniqueBinder {
                     .filter(candidate -> slot.getKind().isEmpty() || slot.getKind().equals(candidate.kind()))
                     .sorted(Comparator.comparing(Candidate::id))
                     .toList();
-            List<String> selected = matching.stream()
+            List<Candidate> usable = matching.stream()
                     .filter(candidate -> candidate.problem() == Problem.NONE)
-                    .limit(slot.getMaximumCount())
-                    .map(Candidate::id)
                     .toList();
+            List<String> selected = choose(body, definition, slot, usable, purpose);
             if (selected.size() < slot.getMinimumCount()) {
                 return missingSlot(slot, matching, selected.size());
             }
@@ -111,6 +116,59 @@ public final class TechniqueBinder {
         }
         TechniqueBinding result = binding.build();
         return BindingOutcome.newBuilder().setBinding(result).build();
+    }
+
+    private static List<String> choose(BodySnapshot body, TechniqueDefinition definition, TechniqueSlot slot,
+                                       List<Candidate> usable, Purpose purpose) {
+        // 付真元的经脉槽先取付得起本条份额的（按 ID），不够再按余量从高到低补；其余槽照旧按 ID 取前几条。
+        // 只决定选哪几条、不在这里拒绝：全都付不起时由起手扣费照旧报出最缺的那条。
+        int count = Math.min(slot.getMaximumCount(), usable.size());
+        List<QiCost> costs = definition.getCost().getQiList().stream()
+                .filter(cost -> cost.getSlotId().equals(slot.getId()))
+                .toList();
+        if (purpose != Purpose.CAST || slot.getModule() != ModuleKind.MERIDIAN || costs.isEmpty() || count == 0) {
+            return usable.stream().limit(slot.getMaximumCount()).map(Candidate::id).toList();
+        }
+        Map<String, Double> margins = new HashMap<>();
+        for (Candidate candidate : usable) {
+            margins.put(candidate.id(), margin(body, candidate.id(), costs, count));
+        }
+        List<String> affordable = usable.stream().map(Candidate::id)
+                .filter(id -> margins.get(id) >= 0).toList();
+        List<String> lacking = usable.stream().map(Candidate::id)
+                .filter(id -> margins.get(id) < 0)
+                .sorted(Comparator.<String, Double>comparing(margins::get).reversed()
+                        .thenComparing(Comparator.naturalOrder()))
+                .toList();
+        var chosen = new ArrayList<String>(affordable);
+        chosen.addAll(lacking);
+        return chosen.stream().limit(count).sorted().toList();
+    }
+
+    private static double margin(BodySnapshot body, String meridianId, List<QiCost> costs, int count) {
+        // 余量 = 这条能付的减去本条份额，多笔费用取最紧的一笔；未开的经脉付不出，余量按零库存计。
+        QiInventory inventory = body.meridianStates().stream()
+                .filter(state -> state.id().value().equals(meridianId))
+                .filter(state -> state.opening().stage() == MeridianOpening.Stage.OPENED)
+                .map(MeridianState::lumenQi)
+                .findFirst().orElse(QiInventory.empty());
+        double tightest = Double.POSITIVE_INFINITY;
+        for (QiCost cost : costs) {
+            double available = TechniqueQiPayment.payable(inventory, cost).stream().mapToDouble(Qi::amount).sum();
+            tightest = Math.min(tightest, available - share(cost, count));
+        }
+        return tightest;
+    }
+
+    private static double share(QiCost cost, int count) {
+        // 平摊取最大一份（末份带余数）；逐条付全额；按余额分摊只要求这条至少能挪出最小单位。
+        double amount = cost.getAmount().getValue();
+        return switch (cost.getDistribution()) {
+            case EVEN -> TechniqueQiCosts.evenShares(amount, count).stream()
+                    .mapToDouble(Double::doubleValue).max().orElse(amount);
+            case EACH -> amount;
+            default -> QiAccounting.MIN_TRANSFER_QI;
+        };
     }
 
     private static List<Candidate> candidates(BodySnapshot body, BodyMessages.BodySnapshot message,

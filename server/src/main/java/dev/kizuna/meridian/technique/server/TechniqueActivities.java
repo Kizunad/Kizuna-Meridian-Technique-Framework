@@ -473,7 +473,7 @@ final class TechniqueActivities {
                 var original = originals.computeIfAbsent(account, key -> key.inventory(body));
                 return replacements.getOrDefault(account, original);
             };
-            for (CostAllocation allocation : allocations(cost, source, balance, names)) {
+            for (CostAllocation allocation : mostShortFirst(allocations(cost, source, balance, names), cost, balance)) {
                 String moduleId = allocation.moduleId();
                 QiInventory previous = balance.apply(moduleId);
                 var payer = new TechniqueQiPayment.Payer(TechniqueNames.meridians(readable(List.of(moduleId), names)),
@@ -484,6 +484,16 @@ final class TechniqueActivities {
             }
         }
         return new Accounts(accountChanges(originals, replacements), QiInventory.combine(released));
+    }
+
+    private static List<CostAllocation> mostShortFirst(List<CostAllocation> allocations, QiCost cost,
+                                                       Function<String, QiInventory> balance) {
+        // 多条经脉分担时先扣最缺的一条，付不起的说明指出差得最多的那条；同差额保持原经脉顺序。
+        return allocations.stream()
+                .sorted(Comparator.comparingDouble(allocation -> TechniqueQiPayment.payable(
+                                balance.apply(allocation.moduleId()), cost).stream().mapToDouble(Qi::amount).sum()
+                        - allocation.amount()))
+                .toList();
     }
 
     private record PaymentSource(ModuleKind kind, List<String> ids, double amount) { }

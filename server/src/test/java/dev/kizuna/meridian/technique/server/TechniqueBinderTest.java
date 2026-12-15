@@ -95,6 +95,47 @@ public class TechniqueBinderTest {
         assertEquals(0, missing.getBinding().getSlots(2).getModuleIdsCount());
     }
 
+    @Test
+    public void meridianPayerSkipsLinesThatCannotPayTheirShare() {
+        // 按 ID 排在前面的经脉付不起时改选付得起的那条；都付不起仍按余量选，拒绝留给起手扣费。
+        assertEquals(List.of("b"), source(withFire(10 - 1, 40)));
+        assertEquals(List.of("a"), source(withFire(40, 10 - 1)));
+        assertEquals(List.of("b"), source(withFire(1, 2)));
+        assertEquals(List.of("a"), source(withFire(2, 1)));
+    }
+
+    @Test
+    public void meridianPayerChoiceIsStableOnEqualBalances() {
+        // 余量相同（无论都够还是都不够）时按 ID 取，同一身体反复绑定结果不变。
+        for (double amount : new double[] {40, 3}) {
+            BodySnapshot body = withFire(amount, amount);
+            for (int round = 0; round < 3; round++) {
+                assertEquals(List.of("a"), source(body));
+            }
+        }
+    }
+
+    private static List<String> source(BodySnapshot body) {
+        // 只看付真元的经脉槽选了哪条。
+        BindingOutcome outcome = TechniqueBinder.bind(body, definition());
+        assertTrue(outcome.getReason(), outcome.hasBinding());
+        return outcome.getBinding().getSlots(0).getModuleIdsList();
+    }
+
+    private static BodySnapshot withFire(double a, double b) {
+        // 两条经脉内腔分别只留指定数量的火属性气态真元。
+        var message = BodyProtobuf.toMessage(body(Shape.PAIRED)).toBuilder();
+        double[] amounts = {a, b};
+        for (int index = 0; index < 2; index++) {
+            var state = message.getMeridianStates(index);
+            QiInventory lumen = state.getLumenQi().toBuilder()
+                    .setEntries(0, state.getLumenQi().getEntries(0).toBuilder().setAmount(amounts[index]))
+                    .build();
+            message.setMeridianStates(index, state.toBuilder().setLumenQi(lumen));
+        }
+        return BodyProtobuf.fromMessage(message.build());
+    }
+
     private static void assertFailure(BodySnapshot body, TechniqueFailure code, String reason) {
         // 绑定失败不能留下部分成功槽位，避免调用方误施放。
         BindingOutcome result = TechniqueBinder.bind(body, definition());

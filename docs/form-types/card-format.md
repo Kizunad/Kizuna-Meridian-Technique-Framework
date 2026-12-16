@@ -6,6 +6,20 @@
 
 一部书一个目录：`<内容仓>/docs/cards/<书>/`，里面一份 `book.toml`，每卷一份 `<卷>.card.toml`。放 `docs/`：式卡是设计输入，不进 JAR。生成器另写一份 `generated.md`（数值、占用率、来源一览），合前看它。
 
+## 写了就要生效
+
+`twist` 写的「伤害之外的事」要有宿主真结算的字段，`check` 不收空话（12-16 起）：
+
+| twist | 要写 |
+|---|---|
+| 站位·逼退 | `shove` SHOVE_PUSH；拳掌也认 `knockback_kind = "SIDEWAYS"` 且 `knockback > 0`（站位结算没有往侧面推的种类） |
+| 站位·拉近 | `shove` SHOVE_PULL，或 `lunge` 朝前（施放者自己上步） |
+| 站位·拉开 | `shove` SHOVE_RETREAT，或 `lunge` 的 `direction = "BACKWARD"` |
+| 站位·绊倒 / 换位 | `shove` SHOVE_TRIP / SHOVE_SWAP |
+| 时机·截击 / 加重 | `timing` INTERCEPT / PUNISH |
+| 落点 | 不用另写，`gen` 照 twist 出 `placement` |
+| 接续 | 框架的接续结算做好以后加（TWIST-WIRING 第 ④ 批） |
+
 ## 生成物只认式卡
 
 生成的目录、标签、语言键之外的文件（目录 txtpb、伤害类型、GameTest、`generated.md`）不手改：要改什么就改式卡或流水线规矩，再重跑 `gen`。`gen <书目录> --check` 不写文件，只核对重跑出来的和仓里的是否逐字节一致，不一致就列出文件、退出 1；给 `<内容仓>/docs/cards` 就逐本核全部书。Story 的 `check` 任务（`checkCards`）每次构建都跑它，手改过生成物或改了式卡、换了剪辑没重跑 `gen`，构建当场红。
@@ -55,8 +69,9 @@
 | `knockback` | 击退倍率 | 0 |
 | `break_shield` | 破盾：被盾挡住后让盾冷却 2 秒。书里有一式写了，生成的兵器类就放行破盾（`COOLDOWN_AFTER_BLOCK`），否则不放行 | false |
 | `break_through` | 只配 `break_shield`：连盾带人的重手，先破盾（盾停 5 秒）、这一下照样打到人，生成 `shield_interaction: BREAK_BEFORE_HIT` 写在这一下上 | false |
-| `shove` | 站位结算（Framework `Shove`）：`{ kind = "SHOVE_PUSH"/"SHOVE_PULL"/"SHOVE_RETREAT", distance = 格 }`、`{ kind = "SHOVE_TRIP", down_millis }`、`{ kind = "SHOVE_SWAP" }`，写在这一下的打击块里。写了以后这一下击退出 0（拳掌击退方式出 `NONE`），人由站位结算推、拉、绊、换；式卡里的 `knockback` 只管 `no_knockback` 标签。拳掌式也能写 | 无 |
-| `timing` | 时机结算（Framework `Timing`）：截击 `{ kind = "INTERCEPT", stagger_millis }`，对方起手窗口内打中就打断；加重 `{ kind = "PUNISH", punish_multiplier = (1, 3], stagger_millis }`，对方收势里打中伤害乘倍率。拳掌式也能写 | 无 |
+| `shove` | 站位结算（Framework `Shove`）：`{ kind = "SHOVE_PUSH"/"SHOVE_PULL"/"SHOVE_RETREAT", distance = 格 }`、`{ kind = "SHOVE_TRIP", down_millis }`、`{ kind = "SHOVE_SWAP" }`，写在这一下的打击块里。写了以后这一下击退出 0（拳掌击退方式出 `NONE`），人由站位结算推、拉、绊、换，伤害身份进 `minecraft:no_knockback`（原版受击击退不再叠上来）。`gen` 给每个写了 `shove` 的式在 `*CardGameTest` 里出一条 `<式>Settles<种类>` 用例，核结算真的发生。拳掌式也能写 | 无 |
+| `timing` | 时机结算（Framework `Timing`）：截击 `{ kind = "INTERCEPT", stagger_millis }`，对方起手窗口内打中就打断；加重 `{ kind = "PUNISH", punish_multiplier = (1, 3], stagger_millis }`，对方收势里打中伤害乘倍率。`gen` 同样出一条用例：同书另一式当对手在起手或收势里，这一下打中后对手要进受击硬直。拳掌式也能写 | 无 |
+| `exploit` | 接续结算（Technique `Exploit`，见 Contracts「接续」）：`when` 写目标此刻身上要有的，1–4 条、满足任一条就成立，取 `腿伤`、`臂伤`、`呼吸乱`、`眩晕`、`硬直`、`倒地`、`破盾`，或 `{ status = "<状态 ID>", route = "<路>" }`；后果至少一项：`dose`（(1, 3]，伤害再乘）、`placement`（同式卡 `placement`）、`statuses`（同式卡 `statuses`）、`shove`（同式卡 `shove`，顶替这一下原来的站位）、`unblockable = true`（目标举着盾也打到身上）、`stagger_millis`（(0, 5000]，受击硬直）。接续里写了 `shove`，这一下也照站位的规矩击退出 0、进 `minecraft:no_knockback`。拳掌式也能写 | 无 |
 | `aim` | 伤害标签 `aim/<aim>`：`torso` 或 `head_neck`（瞄颈、点喉的式）。兵器式主副手两个身份都进这一个标签 | torso |
 | `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
 | `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |

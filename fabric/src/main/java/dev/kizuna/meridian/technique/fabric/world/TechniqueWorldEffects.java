@@ -4,10 +4,12 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope.Judgement
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BreakBlocksIntent;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Exploit;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItemCategory;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItemRules;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ImpulseDirection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryKind;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ShieldInteraction;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundCue;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
@@ -417,7 +419,11 @@ public final class TechniqueWorldEffects {
     }
 
     private void hitTarget(LivingEntity target, StrikeData data, EffectIntent effect, List<SoundCue> hitSounds) {
-        // 盾、剂量、时机、落点、击退、站位、状态、声音、回报，按这个次序结算一个目标。
+        // 接续、盾、剂量、时机、落点、击退、站位、状态、声音、回报，按这个次序结算一个目标。
+        // 接续的条件在一切结算之前读，这一下自己挂的东西不算。
+        Optional<Exploit> exploit = TechniqueExploitScope.active(target, data.strike().hasExploit(),
+                data.strike().getExploit());
+        TechniqueExploitScope.lowerShield(target, exploit);
         boolean blocked = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
         ShieldInteraction mode = TechniqueShieldModes.mode(data.category(), data.strike());
         if (blocked && mode == ShieldInteraction.BREAK_BEFORE_HIT) {
@@ -427,9 +433,10 @@ public final class TechniqueWorldEffects {
         boolean shielded = target.isBlocking() && TechniqueWorldBlocking.facesSource(target, data.source());
         Judgement judgement = TechniqueTimingScope.judge(target, data.strike().getTiming());
         float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source())
-                * data.multiplier() * judgement.doseMultiplier());
+                * data.multiplier() * judgement.doseMultiplier() * TechniqueExploitScope.doseMultiplier(exploit));
+        Placement placement = TechniqueExploitScope.placement(data.strike().getPlacement(), exploit);
         boolean damaged = TechniqueTimingScope.during(target, data.source(), judgement,
-                () -> TechniquePlacementScope.land(actor, target, data.source(), data.strike().getPlacement(),
+                () -> TechniquePlacementScope.land(actor, target, data.source(), placement,
                         () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose)));
         if (blocked && mode == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
             disableShield(target, data.strike().getShieldCooldownMillis());
@@ -440,9 +447,11 @@ public final class TechniqueWorldEffects {
         }
         if (damaged && !shielded) {
             TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(effect));
-            TechniqueShoveScope.settle(actor, target, data.strike().getShove(), TechniqueAfflictions.bodyScale(effect));
+            TechniqueShoveScope.settle(actor, target, TechniqueExploitScope.shove(data.strike().getShove(), exploit),
+                    TechniqueAfflictions.bodyScale(effect));
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     data.strike().getTargetStatusesList(), effect, dose));
+            TechniqueExploitScope.settle(actor, target, exploit, effect, dose);
         }
         if (damaged) {
             TechniqueSounds.playAll(actor, target, hitSounds);
@@ -511,7 +520,8 @@ public final class TechniqueWorldEffects {
     }
 
     private static void disableShield(LivingEntity target, long millis) {
-        // 玩家冷却同步交给原版物品冷却器，其他生物至少停止当前格挡。
+        // 玩家冷却同步交给原版物品冷却器，其他生物至少停止当前格挡，并记下破到哪一刻给接续读。
+        TechniqueExploitScope.shieldBroken(target, millis);
         // 26.2 没有盾破实体事件，改由服务端在目标处播放同一盾破声，音量与音高取原事件的取值。
         if (target instanceof ServerPlayer player) {
             int ticks = (int) ((millis + MILLIS_PER_TICK - 1) / MILLIS_PER_TICK);

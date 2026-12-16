@@ -964,6 +964,35 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 - 宿主接口：兵器击由功法库自己走；拳脚由宿主在真打中以后调 `TechniqueShoveScope.settle(caster, target, shove, casterScale)`。
   `meters(...)` 和 `footing(target)` 只读，给测试和 AI 预判用。`TechniqueService.kicking(entityUuid)` 只读。
 
+## 接续（四类结算之四）
+
+- 目录：`WeaponStrike.exploit`（35 号）、`LimbStrike.exploit`（27 号），消息 `Exploit{any, placement,
+  dose_multiplier, target_statuses, shove, unblockable, stagger_millis}`。
+- 条件 `any`：1–4 条 `ExploitCondition`，满足任一条就成立，同一条不能写两遍。只看目标此刻身上的东西：
+  不记连段、不记谁先打的，条件在这一下结算之前读，这一下自己挂的东西不算。
+  - `EXPLOIT_LEG_HURT`、`EXPLOIT_ARM_HURT`：弱的那条腿、臂能力比低于站位的 `unsteady_leg_capability`。
+    腿由宿主经 `TechniqueShoveScope.LEG_CAPABILITY` 报，臂经 `TechniqueExploitScope.ARM_CAPABILITY` 报；没人报按 1。
+  - `EXPLOIT_WINDED`、`EXPLOIT_DAZED`：身上有岔气、眩晕（`TechniqueDazeWinding` 的回复倍数、出式倍数小于 1）。
+  - `EXPLOIT_STAGGERED`、`EXPLOIT_DOWNED`：`TechniqueService` 里还有 `HIT`、`DOWN` 硬直。
+  - `EXPLOIT_SHIELD_DOWN`：盾被破、还在冷却。玩家看原版盾的物品冷却；别的生物由破盾那一刻记下到期时刻。
+  - `EXPLOIT_HAS_STATUS`：必写已注册的 `status_id`；写了 `route` 只看那一路的缠身伤势，没写时缠身伤势任一路
+    或身上挂着这个状态都算。别的种类不能写状态和路。
+- 后果至少一项，可以几项一起：
+  - `placement`：落点换成这一组，照常按俯仰选。肢击指名了部位的不能写。
+  - `dose_multiplier`：RATIO，(1, 3]，这一下伤害再乘，和时机加重相乘。
+  - `target_statuses`：额外挂的状态，规矩同 `target_statuses`，在原有状态之后挂。
+  - `shove`：顶替这一下原来的站位结算，规矩同站位，同样要求兵器击 `knockback` 为 0、肢击 `knockback_kind` 为 `NONE`。
+  - `unblockable`：目标举着盾就先把盾放下，不进冷却、不算破盾，这一下照常打到身上。
+  - `stagger_millis`：(0, 5000]，给 `HIT` 硬直，基准按施放者身体加成缩放，上下限和移动倍率同时机。
+  - 写了 `shove` 或 `stagger_millis` 的式必须声明 `body_scaling`。
+- 结算次序（兵器击）：读接续 → 放盾 → 判盾 → 时机 → 剂量（乘加重和接续倍率）→ 落点（接续的优先）→ 扣血 →
+  击退 → 真打中、没被盾挡住以后：时机硬直、站位（接续的优先）、原有状态、接续的额外状态和硬直。
+- 宿主接口 `TechniqueExploitScope`：兵器击由功法库自己走；拳脚由宿主照同样次序调
+  `active(target, written, exploit)`、`lowerShield`、`placement`、`doseMultiplier`、`shove`、`settle`。
+  `read(target)` 只读，给测试和 AI 预判用。
+- 看得出来：接续只借已有的反馈，不另出文字。加重后掉的血多，`HitFeel.tier` 跨过档位线才往上跳；
+  状态、站位、硬直各有自己的粒子和声音；放盾只看得到盾放下。换落点只在部位闪光上看得出来。
+
 ## 眩晕与岔气（落点的后果）
 
 - 数据：`ConditionProfile.daze=12`（`Daze`）、`ConditionProfile.winding=13`（`Winding`）。两者都只能写在有害、

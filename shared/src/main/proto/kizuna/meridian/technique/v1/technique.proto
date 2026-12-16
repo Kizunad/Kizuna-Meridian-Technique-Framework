@@ -683,6 +683,7 @@ message LimbStrike {
   Placement placement = 24; // 落点；和点名部位（17、18 号）不能同时写
   Timing timing = 25; // 时机；写了时机的式必须声明 body_scaling
   Shove shove = 26; // 站位；击退方式须为 NONE、击退为 0，必须声明 body_scaling
+  Exploit exploit = 27; // 接续；写了站位或硬直的接续要声明 body_scaling
 }
 // 站位：这一下真打中（没被盾挡）以后，改两人的站位。距离随双方身体缩放，上下限在
 // config/meridian-technique-shove.toml。
@@ -722,6 +723,36 @@ message Placement {
   string main = 1; // 必填
   string low = 2; // 缺省 = main
   string high = 3; // 缺省 = main
+}
+// 接续：这一下打中时看目标此刻身上已有的东西（腿伤、硬直、破盾……），有就多一层后果。
+// 只看此刻，不记连段，不记谁先打的；条件在这一下结算之前读，这一下自己挂的东西不算。服务端结算。
+// 门槛读身体现有的量：腿、臂取宿主报的能力比，低于站位的「站不稳」门槛就算（同一个数，
+// config/meridian-technique-shove.toml 的 unsteady_leg_capability），呼吸乱、眩晕看身上的岔气、眩晕状态。
+enum ExploitState {
+  EXPLOIT_STATE_UNSPECIFIED = 0;
+  EXPLOIT_LEG_HURT = 1; // 腿伤：弱的那条腿能力比在门槛以下
+  EXPLOIT_ARM_HURT = 2; // 臂伤：弱的那条臂能力比在门槛以下
+  EXPLOIT_WINDED = 3; // 呼吸乱：身上有岔气
+  EXPLOIT_DAZED = 4; // 眩晕：身上有眩晕
+  EXPLOIT_STAGGERED = 5; // 受击硬直中（截击、加重、踉跄给的那一下）
+  EXPLOIT_DOWNED = 6; // 倒地（绊倒）
+  EXPLOIT_SHIELD_DOWN = 7; // 盾被破、还在冷却
+  EXPLOIT_HAS_STATUS = 8; // 身上有 status_id 这个状态；分路的缠身伤势可再限定 route
+}
+message ExploitCondition {
+  ExploitState state = 1;
+  string status_id = 2; // 只有 EXPLOIT_HAS_STATUS 写，已注册的状态
+  InjuryRoute route = 3; // 只有 EXPLOIT_HAS_STATUS 且是分路的缠身伤势时可写
+}
+message Exploit {
+  repeated ExploitCondition any = 1; // 1–4 条，满足任一条就成立
+  // 下面的后果至少写一项，可以几项一起。
+  Placement placement = 2; // 落点改成这一组（照常按俯仰选 main/low/high）
+  Quantity dose_multiplier = 3; // RATIO，(1, 3]；这一下伤害再乘
+  repeated TargetStatus target_statuses = 4; // 额外挂的状态，最多 4 条；挂已有的状态照状态自己的叠层、加档、取长
+  Shove shove = 5; // 换成这一种站位结算（写了就顶替这一下原来的 shove；同样要求击退为 0）
+  bool unblockable = 6; // 这一下不被盾挡：目标举着盾就先把盾放下（不进冷却）
+  int64 stagger_millis = 7; // (0, 5000]；给受击硬直，基准毫秒，按施放者身体加成缩放
 }
 // 透劲：这一下透进器官的份额，和只对这一下生效的局部护甲倍数；两项都要写。
 message Penetration {
@@ -775,10 +806,11 @@ message WeaponStrike {
   optional Quantity pinned_drift = 29;
   repeated TargetStatus target_statuses = 30; // 命中挂状态，最多 4 条，同一状态只能一条
   CasterCost caster_cost = 31; // 出招代价：挥出那一刻给施放者自己挂缠身伤势
-  // 32–35 号留给四类结算。
+  // 32–35 号是四类结算。
   Placement placement = 32; // 落点：出手那一刻的俯仰决定落在哪个部位组；不写照伤害类型和攻击者偏好
   Timing timing = 33; // 时机；写了时机的式必须声明 body_scaling
   Shove shove = 34; // 站位；击退须为 0，必须声明 body_scaling
+  Exploit exploit = 35; // 接续；写了站位或硬直的接续要声明 body_scaling
   // 按式指定破盾的破法：持物所在类放行破盾（不是 NO_SHIELD_BREAK）时取这一项，不写取类上的。
   // 物品定破不破，式定怎么破。只有 break_shield=true 能写，只能是 BREAK_BEFORE_HIT 或 COOLDOWN_AFTER_BLOCK。
   optional ShieldInteraction shield_interaction = 36;

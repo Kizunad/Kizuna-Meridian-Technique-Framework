@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -47,13 +47,13 @@ FORM_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "dist
                "two_hand", "lunge", "body", "deviation", "ai", "follow_up", "note", "name_hint", "statuses", "strike_kind",
                "element", "tissue", "peaks",
                "arm", "knockback_kind", "lift_speed", "knockback_when_blocked", "penetration", "damage_type", "aim",
-               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing"}
+               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing", "exploit"}
 # 拳掌（limb_strike 分支，12-04）：书写 kind = "fist" 和书级 arm_rules，卷 family = "拳掌"；只认这些字段。
 FIST = "拳掌"
 FIST_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "lunge", "deviation",
                "ai", "follow_up", "note", "name_hint", "arm", "knockback_kind", "lift_speed", "knockback_when_blocked",
                "penetration", "damage_type", "aim", "interruptible", "twist", "leg", "placement", "body", "statuses",
-               "shove", "timing"}
+               "shove", "timing", "exploit"}
 ARMS = ("FRONT_ARM", "REAR_ARM", "BOTH_ARMS")
 # 拳掌书里的腿法式（12-05）：族表 [family."拳掌".leg] 标了的式型写 leg（不写 arm），出 limb_strike 的 leg 分支，书要有 leg_rules。
 LEGS = ("FRONT_LEG", "REAR_LEG", "BOTH_LEGS")
@@ -64,6 +64,15 @@ AIMS = ("torso", "head_neck")
 SHOVES = {"SHOVE_PUSH": {"distance"}, "SHOVE_PULL": {"distance"}, "SHOVE_RETREAT": {"distance"},
           "SHOVE_TRIP": {"down_millis"}, "SHOVE_SWAP": set()}
 TIMINGS = {"INTERCEPT": {"stagger_millis"}, "PUNISH": {"punish_multiplier", "stagger_millis"}}
+# 接续（Technique proto Exploit）：式卡 exploit = { when = ["腿伤", "硬直"], dose = 1.5 } 等。when 写目标此刻身上要有的
+# （满足任一条），或 { status = "<状态 ID>", route = "<路>" }；后果至少一项。
+EXPLOIT_WHEN = {"腿伤": "EXPLOIT_LEG_HURT", "臂伤": "EXPLOIT_ARM_HURT", "呼吸乱": "EXPLOIT_WINDED",
+                "眩晕": "EXPLOIT_DAZED", "硬直": "EXPLOIT_STAGGERED", "倒地": "EXPLOIT_DOWNED",
+                "破盾": "EXPLOIT_SHIELD_DOWN"}
+EXPLOIT_BONUSES = ("placement", "dose", "statuses", "shove", "unblockable", "stagger_millis")
+EXPLOIT_MAX_WHEN = 4
+EXPLOIT_MAX_DOSE = 3
+EXPLOIT_MAX_STAGGER = 5000
 # 书级音效：book.toml 写 sound = { volume, pitch, jitter } 就每式在出手那一刻放 <ns>:technique.<式>（内功在起式）。
 SOUND_FIELDS = {"volume", "pitch", "jitter"}
 # 落点（Technique b865ba4，proto Placement）：按出手时的俯仰落到部位组；main 必填，low、high 不写等于 main。
@@ -142,6 +151,12 @@ class Form:
     break_through: bool = False
     shove: dict | None = None  # 站位结算：写了就这一下击退出 0（拳掌击退方式出 NONE），人由 shove 推拉绊换
     timing: dict | None = None  # 时机结算：截击等
+    exploit: dict | None = None  # 接续结算：目标此刻身上有 when 里任一样，这一下多一层后果
+
+    @property
+    def moves(self):
+        """这一下会由站位结算挪人（式本身的或接续里的）：击退要出 0，伤害类型进 no_knockback。"""
+        return bool(self.shove or (self.exploit or {}).get("shove"))
 
     @property
     def inner(self):
@@ -266,7 +281,7 @@ def load_volume(path):
                           raw.get("penetration"), raw.get("damage_type", ""), raw.get("aim", "torso"),
                           raw.get("interruptible", True), raw.get("twist"), data["family"] == FIST, raw.get("leg", ""),
                           raw.get("placement"), raw.get("strike_kind", ""), raw.get("break_through", False),
-                          raw.get("shove"), raw.get("timing")))
+                          raw.get("shove"), raw.get("timing"), raw.get("exploit")))
     sources = data.get("sources", [])
     for form in forms:
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
@@ -506,6 +521,7 @@ def check_book(book, rules):
             errors += status_errors(form, rules, where)
             errors += placement_errors(form, where)
             errors += settle_errors(form, where)
+            errors += exploit_errors(form, rules, where)
             if form.strike_kind and form.strike_kind not in STRIKE_KINDS:
                 errors.append(f"{where}：strike_kind 应取 {STRIKE_KINDS}")
             if form.two_hand is not None:
@@ -569,20 +585,101 @@ def settle_lines(form):
     """站位、时机结算两行（写在打击块里 dedup_group 后面）。"""
     lines = []
     if form.shove:
-        kind = form.shove["kind"]
-        if "distance" in form.shove:
-            lines.append(f"      shove {{ kind: {kind} distance {{ value: {num(form.shove['distance'])} unit: METER }} }}")
-        elif "down_millis" in form.shove:
-            lines.append(f"      shove {{ kind: {kind} down_millis: {form.shove['down_millis']} }}")
-        else:
-            lines.append(f"      shove {{ kind: {kind} }}")
+        lines.append(f"      shove {shove_line(form.shove)}")
     if form.timing:
         timing = form.timing
         punish = ""
         if "punish_multiplier" in timing:
             punish = f" punish_multiplier {{ value: {num(timing['punish_multiplier'])} unit: RATIO }}"
         lines.append(f"      timing {{ kind: {timing['kind']}{punish} stagger_millis: {timing['stagger_millis']} }}")
-    return lines
+    return lines + exploit_lines(form)
+
+
+def shove_line(shove):
+    """一条站位结算的目录写法（不带缩进和字段名）。"""
+    kind = shove["kind"]
+    if "distance" in shove:
+        return f"{{ kind: {kind} distance {{ value: {num(shove['distance'])} unit: METER }} }}"
+    if "down_millis" in shove:
+        return f"{{ kind: {kind} down_millis: {shove['down_millis']} }}"
+    return f"{{ kind: {kind} }}"
+
+
+def exploit_lines(form):
+    """接续结算块（写在打击块里站位、时机后面）：条件、再按 proto 字段次序写后果。"""
+    exploit = form.exploit
+    if not exploit:
+        return []
+    lines = ["      exploit {"]
+    for when in exploit["when"]:
+        if isinstance(when, str):
+            lines.append(f"        any {{ state: {EXPLOIT_WHEN[when]} }}")
+            continue
+        route = f" route: {when['route']}" if "route" in when else ""
+        lines.append(f'        any {{ state: EXPLOIT_HAS_STATUS status_id: "{when["status"]}"{route} }}')
+    if "placement" in exploit:
+        placement = exploit["placement"]
+        fields = " ".join(f'{key}: "{placement[key]}"' for key in PLACEMENT_FIELDS if key in placement)
+        lines.append(f"        placement {{ {fields} }}")
+    if "dose" in exploit:
+        lines.append(f"        dose_multiplier {{ value: {num(exploit['dose'])} unit: RATIO }}")
+    if exploit.get("statuses"):
+        lines += ["  " + line for line in target_status_lines(with_fields(form, statuses=exploit["statuses"]))]
+    if "shove" in exploit:
+        lines.append(f"        shove {shove_line(exploit['shove'])}")
+    if exploit.get("unblockable"):
+        lines.append("        unblockable: true")
+    if "stagger_millis" in exploit:
+        lines.append(f"        stagger_millis: {exploit['stagger_millis']}")
+    return lines + ["      }"]
+
+
+def with_fields(form, **changes):
+    """同一式换几个字段，借单式的校验和写法去查、写接续里的同名项。"""
+    return replace(form, **changes)
+
+
+def exploit_errors(form, rules, where):
+    """接续：照 Technique TechniqueExploits.validate 先查一遍，各项后果借单式同名字段的规矩。"""
+    exploit = form.exploit
+    if exploit is None:
+        return []
+    if not isinstance(exploit, dict):
+        return [f"{where}：exploit 要写成 {{ when = [\"腿伤\"], dose = 1.5 }} 这样的表"]
+    errors = []
+    unknown = set(exploit) - {"when", *EXPLOIT_BONUSES}
+    if unknown:
+        errors.append(f"{where}：exploit 有不认得的字段 {sorted(unknown)}")
+    when = exploit.get("when")
+    if not isinstance(when, list) or not 0 < len(when) <= EXPLOIT_MAX_WHEN:
+        errors.append(f"{where}：exploit.when 要写 1–{EXPLOIT_MAX_WHEN} 条（满足任一条就成立）")
+        when = []
+    seen = []
+    for item in when:
+        if isinstance(item, dict):
+            if set(item) - {"status", "route"} or not item.get("status"):
+                errors.append(f"{where}：exploit.when 带状态的写 {{ status = \"<状态 ID>\", route = \"<路>\" }}，status 必填")
+        elif item not in EXPLOIT_WHEN:
+            errors.append(f"{where}：exploit.when 应取 {sorted(EXPLOIT_WHEN)}，或带状态的表")
+        if item in seen:
+            errors.append(f"{where}：exploit.when 同一条写了两遍：{item}")
+        seen.append(item)
+    if not any(key in exploit for key in EXPLOIT_BONUSES if key != "unblockable") and not exploit.get("unblockable"):
+        errors.append(f"{where}：exploit 至少要有一项后果 {list(EXPLOIT_BONUSES)}")
+    if "dose" in exploit and not 1 < exploit["dose"] <= EXPLOIT_MAX_DOSE:
+        errors.append(f"{where}：exploit.dose 要在 (1, {EXPLOIT_MAX_DOSE}]")
+    stagger = exploit.get("stagger_millis")
+    if stagger is not None and not (isinstance(stagger, int) and 0 < stagger <= EXPLOIT_MAX_STAGGER):
+        errors.append(f"{where}：exploit.stagger_millis 要是 (0, {EXPLOIT_MAX_STAGGER}] 的整数毫秒")
+    if "unblockable" in exploit and not isinstance(exploit["unblockable"], bool):
+        errors.append(f"{where}：exploit.unblockable 写 true 或 false")
+    sub = with_fields(form, placement=exploit.get("placement"), statuses=exploit.get("statuses", []),
+                    shove=exploit.get("shove"), timing=None)
+    errors += [e.replace(f"{where}：", f"{where}：exploit.", 1) for e in placement_errors(sub, where)]
+    errors += [e.replace(f"{where}：", f"{where}：exploit.", 1) for e in settle_errors(sub, where)]
+    if exploit.get("statuses"):
+        errors += [e.replace(f"{where}：", f"{where}：exploit.", 1) for e in status_errors(sub, rules, where)]
+    return errors
 
 
 def twist_errors(form, book, where):
@@ -613,7 +710,44 @@ def twist_errors(form, book, where):
         errors.append(f"{where}：落点要写主部位 twist.part")
     if kind == "接续" and not twist.get("needs"):
         errors.append(f"{where}：接续要写 twist.needs（目标身上要有的状态）")
-    return errors
+    return errors + twist_settle_errors(form, kind, twist.get("sub"), where)
+
+
+# 站位、时机写了就要有宿主真结算的东西（TWIST-WIRING 12-16：写了却不生效等于说明文字在骗人）。
+# 每个细类认哪些写法：站位结算 shove、时机结算 timing；拉近、拉开也认施放者自己上步/撤步（lunge 方向），
+# 拳掌的逼退也认侧向击退（站位结算没有往侧面推的种类）。
+TWIST_SETTLES = {
+    ("站位", "逼退"): "shove SHOVE_PUSH，或拳掌 knockback_kind = \"SIDEWAYS\" 且 knockback > 0",
+    ("站位", "拉近"): "shove SHOVE_PULL，或 lunge 朝前（FORWARD、TOWARD_TARGET）",
+    ("站位", "拉开"): "shove SHOVE_RETREAT，或 lunge 向后（BACKWARD）",
+    ("站位", "绊倒"): "shove SHOVE_TRIP",
+    ("站位", "换位"): "shove SHOVE_SWAP",
+    ("时机", "截击"): "timing INTERCEPT",
+    ("时机", "加重"): "timing PUNISH",
+}
+
+
+def twist_settled(form, kind, sub):
+    """这一式的站位、时机声称有没有对应的结算字段。"""
+    shove = (form.shove or {}).get("kind")
+    timing = (form.timing or {}).get("kind")
+    lunge = (form.lunge or {}).get("direction", "FORWARD") if form.lunge else None
+    return {
+        ("站位", "逼退"): shove == "SHOVE_PUSH" or (form.knockback_kind == "SIDEWAYS" and bool(form.knockback)),
+        ("站位", "拉近"): shove == "SHOVE_PULL" or lunge in ("FORWARD", "TOWARD_TARGET"),
+        ("站位", "拉开"): shove == "SHOVE_RETREAT" or lunge == "BACKWARD",
+        ("站位", "绊倒"): shove == "SHOVE_TRIP",
+        ("站位", "换位"): shove == "SHOVE_SWAP",
+        ("时机", "截击"): timing == "INTERCEPT",
+        ("时机", "加重"): timing == "PUNISH",
+    }.get((kind, sub), True)
+
+
+def twist_settle_errors(form, kind, sub, where):
+    """站位、时机的 twist 没接结算就报错，点名该写什么。落点由 gen 照 twist 出 placement，不用另写。"""
+    if twist_settled(form, kind, sub):
+        return []
+    return [f"{where}：twist 写了{kind}·{sub}，却没有结算它的字段（要写 {TWIST_SETTLES[(kind, sub)]}）"]
 
 
 def is_leg(form, rules):
@@ -1076,8 +1210,8 @@ def definition(book, volume, form, clock, n, rules, text):
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
     lines += sound_lines(book, form, clock.warmup)
     two_hand = form.two_hand is not None
-    # 框架规矩：写了 shove 的打击击退须为 0，人由站位结算挪；式卡里的 knockback 照旧管 no_knockback 标签。
-    knockback = 0 if form.shove else form.knockback
+    # 框架规矩：写了 shove 的打击击退须为 0，人由站位结算挪；no_knockback 标签收不击退的式和全部写了 shove 的式。
+    knockback = 0 if form.moves else form.knockback
     lines += ["  effects {", f"    at_millis: {clock.warmup}", "    weapon_strike {", "      shape: SECTOR",
               f"      distance {{ value: {num(n.distance)} unit: METER }}",
               f"      angle {{ value: {num(n.angle)} unit: DEGREE }}",
@@ -1209,9 +1343,9 @@ def limb_definition(book, volume, form, clock, n, rules, text):
                      f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
     lines += sound_lines(book, form, clock.warmup)
-    # 写了 shove：击退方式 NONE、击退 0（框架规矩）；no_knockback 标签照旧按式卡的击退方式算。
-    kind = "NONE" if form.shove else limb_knockback_kind(form)
-    knockback = 0 if form.shove else form.knockback
+    # 写了 shove：击退方式 NONE、击退 0（框架规矩）；这一式也进 no_knockback 标签（见 limb_damage_files）。
+    kind = "NONE" if form.moves else limb_knockback_kind(form)
+    knockback = 0 if form.moves else form.knockback
     lines += ["  effects {", f"    at_millis: {clock.warmup}", "    limb_strike {",
               f"      shape: {'SINGLE_TARGET' if form.targets == 1 else 'SECTOR'}",
               f"      facing: {'STRIKE_BACKWARD' if form.facing == 180 else 'STRIKE_FORWARD'}",
@@ -1381,7 +1515,8 @@ def limb_damage_files(book, tree, forms):
         tree.write(res / book.namespace / "damage_type" / f"{did.split(':', 1)[1]}.json",
                    dump_json({"exhaustion": 0.1, "message_id": "mob", "scaling": "when_caused_by_living_non_player"}))
         by_aim.setdefault(form.aim, []).append(did)
-        if limb_knockback_kind(form) == "NONE":
+        # 写了站位结算的也进 no_knockback：原版受击击退会叠在推拉上（钩拉的反被推开）。
+        if limb_knockback_kind(form) == "NONE" or form.moves:
             still.append(did)
     merge_values(tree, tags / "melee.json", ids)
     merge_values(tree, tags / "prepaid_melee.json", ids)
@@ -1414,7 +1549,8 @@ def damage_files(book, tree, nums, forms):
         values = [x for f, m, o in hands if (f.strike_kind or book.strike_kind or nums[f.id].kind) == kind for x in (m, o)]
         if values:
             merge_values(tree, tags / f"kind/{kind}.json", values)
-    still = [x for f, m, o in hands if f.knockback == 0 for x in (m, o)]
+    # 不击退的式和写了站位结算的式进 no_knockback：后者人由站位结算挪，原版受击击退不能再叠上去。
+    still = [x for f, m, o in hands if f.knockback == 0 or f.moves for x in (m, o)]
     if still:
         merge_values(tree, res / "minecraft/tags/damage_type/no_knockback.json", still)
 
@@ -1571,6 +1707,364 @@ def gametest(book, clocks, nums, rules):
                         f"import {harness};\nimport {harness}.ObservedCow;")
 
 
+SETTLE_TICKS = 30  # 推拉以后等人滑停的刻数（同 Technique TechniqueShoveGameTest）
+
+
+def timing_partner(book, form, clocks):
+    """时机用例里出式挨打的对手：同书第一个打人的式（不是本式也行），加重要求它出击后还有两刻以上的收势。
+    返回 (式, 时钟)；没有合适的返回 None。"""
+    for volume in book.volumes:
+        for other in volume.forms:
+            if other.inner:
+                continue
+            clock = clocks[other.id]
+            if clock.warmup // 50 >= 2 and clock.recovery // 50 >= 3:
+                return other, clock
+    return None
+
+
+def settle_tests(book, form, clock, nums, hand, clocks):
+    """写了站位、时机结算或落点的式，各出一个用例：真出这一式打中，核结算真的发生了（TWIST-WIRING 12-16，每式一条）。"""
+    name = camel(form.id)[0].lower() + camel(form.id)[1:]
+    hit = clock.warmup // 50
+    armed = "false" if form.limb else "true"
+    tests = []
+    if form.shove:
+        kind = form.shove["kind"]
+        # 绊倒要打在有身体的人身上（牛没有功法身体，挂不上倒地），走 trip；其余站位打牛。
+        call = (f'trip(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, '
+                f'InteractionHand.{hand})' if kind == "SHOVE_TRIP" else
+                f'shove(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, '
+                f'InteractionHand.{hand}, "{kind}")')
+        tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {name}Settles{camel(kind.lower())}(GameTestHelper test) {{
+        {call};
+    }}
+""")
+    if form.timing:
+        kind = form.timing["kind"]
+        partner = timing_partner(book, form, clocks)
+        if partner is None:
+            raise CardError(f"{book.id}/{form.id}：书里没有能当时机对手的式（起手两刻、收势三刻以上）")
+        other, other_clock = partner
+        other_hit = other_clock.warmup // 50
+        punish = form.timing.get("punish_multiplier", 1)
+        # 截击：对手在这一下到位前一刻起手，到位时对手还在起手里。加重：对手的出击比这一下早一刻，到位时对手在收势里。
+        offset = hit - 1 if kind == "INTERCEPT" else hit - other_hit - 1
+        caster_start, partner_start = (0, offset) if offset >= 0 else (-offset, 0)
+        tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {name}Settles{camel(kind.lower())}(GameTestHelper test) {{
+        timing(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand},
+                PREFIX + "{other.id}", {'false' if other.limb else 'true'}, {caster_start}, {partner_start},
+                {'true' if kind == "INTERCEPT" else 'false'}, {num(punish)});
+    }}
+""")
+    placement = placement_of(form)
+    if placement:
+        group = placement["main"]
+        tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {name}LandsOn{camel(group)}(GameTestHelper test) {{
+        lands(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand}, "{group}");
+    }}
+""")
+    return tests
+
+
+def settle_helpers(book, spec):
+    """站位、时机、落点用例的夹具方法；书里没有这三类结算就不出，生成结果不变。"""
+    forms = [f for v in book.volumes for f in v.forms]
+    if not any(f.shove or f.timing or placement_of(f) for f in forms):
+        return ""
+    weapon = spec.get("weapon", "IRON_SWORD")
+    return f"""    /** 站位、时机用例的施放者：读完各卷、按需握兵器，站在石地上。 */
+    private static ServerPlayer fighter(GameTestHelper test, StoryPlayer actor, boolean armed, InteractionHand hand) {{
+        var player = actor.player();
+        YunxiGameTest.prepare(test, player);
+        YunxiPracticeBody.practitioner(player);
+        for (String volume : VOLUMES) {{
+            test.assertTrue(read(player, volume), "读不了 " + volume);
+        }}
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        if (armed) {{
+            player.setItemInHand(hand, new ItemStack(Items.{weapon}));
+        }}
+        floor(test, player);
+        return player;
+    }}
+
+    private static void floor(GameTestHelper test, ServerPlayer player) {{
+        // 脚下铺一片石地并算站着：测试玩家刚加入时 onGround 是假，书级规则要求着地的会回 NOT_GROUNDED。
+        var below = player.blockPosition().below();
+        for (int x = -{SETTLE_FLOOR}; x <= {SETTLE_FLOOR}; x++) {{
+            for (int z = -{SETTLE_FLOOR}; z <= {SETTLE_FLOOR}; z++) {{
+                test.getLevel().setBlockAndUpdate(below.offset(x, 0, z), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            }}
+        }}
+        player.setOnGround(true);
+    }}
+
+    private static void spare(ServerPlayer caster) {{
+        // 时机用例里施放者不吃对手那一下：对手先出手，打到施放者会给受击硬直、打断起手，这条只测施放者打对手。
+        // 带落点的一下走伤害附属的直接伤害，不经原版受伤入口，拦 ALLOW_DAMAGE 拦不住；直接伤害认无敌，所以让施放者无敌。
+        caster.getAbilities().invulnerable = true;
+    }}
+
+    /** 站位用例的牛的血量：比任何一式的一下都多。 */
+    private static final float SHOVE_TARGET_HP = 1000;
+
+    /** 落点用例记下每个目标挨的那一下落在哪一组（伤害附属挑部位前问到的）；监听只登记一次。 */
+    private static final java.util.Map<UUID, String> LANDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean listeningLandings;
+
+    private static void listenLandings() {{
+        // 受伤入口里落点还绑着，这时问得到组；只记，不拦伤害。
+        if (listeningLandings) {{
+            return;
+        }}
+        listeningLandings = true;
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {{
+            dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope.aimedGroup(entity, source)
+                    .ifPresent(group -> LANDINGS.put(entity.getUUID(), group));
+            return true;
+        }});
+    }}
+
+    private static void lands(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                              InteractionHand hand, String group) {{
+        // 落点：施放者平视对方躯干（和 NPC 平视同一个点）出这一式，这一下要落在式卡写的主组。
+        // 只借视线的俯仰，朝向不动：往身后出的式照样打身后的目标。
+        listenLandings();
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = fighter(test, actor, armed, hand);
+        double reach = Math.min(1.6, distance - 0.4);
+        double radians = Math.toRadians(facing);
+        var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
+        float yaw = player.getYRot();
+        player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,
+                dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope.gazePoint(player, target,
+                        dev.kizuna.meridian.technique.fabric.world.TechniquePlacementScope.Lean.LEVEL));
+        player.setYRot(yaw);
+        player.setYHeadRot(yaw);
+        var result = cast(player, id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+        test.startSequence()
+                .thenExecuteAfter(hit, () -> {{
+                    try (actor) {{
+                        TechniqueFabric.service().tick();
+                        test.assertTrue(target.hits == 1, "到位那一刻未中 " + target.hits);
+                        String landed = LANDINGS.get(target.getUUID());
+                        test.assertTrue(group.equals(landed), "落点：平视这一下落在 " + landed + "，式卡写的是 " + group + " " + id);
+                    }}
+                }}).thenSucceed();
+    }}
+
+    private static double flat(net.minecraft.world.phys.Vec3 a, net.minecraft.world.phys.Vec3 b) {{
+        // 水平距离。
+        return Math.hypot(a.x - b.x, a.z - b.z);
+    }}
+
+    private static void shove(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                              InteractionHand hand, String kind) {{
+        // 站位：真出这一式，打中石地上一头有物理、没有自主行动的牛，核这一下的站位结算真的发生了。
+        // 逼退：人贴地滑开（原版受击击退会把它抛起来，站位接管位移以后不抛）；拉近：离施放者更近；
+        // 拉开：施放者自己有往后退的速度；换位：两人对调。绊倒另走 trip。
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = fighter(test, actor, armed, hand);
+        double reach = Math.min(1.6, distance - 0.4);
+        double radians = Math.toRadians(facing);
+        var target = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
+        target.setNoAi(false);
+        target.setNoGravity(false);
+        target.removeFreeWill();
+        // 牛只有 10 点血，倍率高的式一下就打死，死了的不挪、不绊、不换；血给足，这条只测站位。
+        target.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(SHOVE_TARGET_HP);
+        target.setHealth(SHOVE_TARGET_HP);
+        var casterStart = player.position();
+        var targetStart = target.position();
+        double[] highest = {{Double.NEGATIVE_INFINITY}};
+        var result = cast(player, id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+        test.startSequence()
+                .thenExecuteAfter(hit, () -> {{
+                    TechniqueFabric.service().tick();
+                    test.assertTrue(target.hits == 1, "到位那一刻未中 " + target.hits);
+                    switch (kind) {{
+                        case "SHOVE_SWAP" -> {{
+                            test.assertTrue(flat(player.position(), targetStart) < 0.3, "换位：施放者没到对方的位置 " + id);
+                            test.assertTrue(flat(target.position(), casterStart) < 0.3, "换位：对方没到施放者的位置 " + id);
+                        }}
+                        case "SHOVE_RETREAT" -> {{
+                            var back = casterStart.subtract(targetStart);
+                            var velocity = player.getDeltaMovement();
+                            test.assertTrue(velocity.x * back.x + velocity.z * back.z > 0.05,
+                                    "拉开：施放者没有往后退的速度 " + velocity + " " + id);
+                        }}
+                        default -> {{ }}
+                    }}
+                }})
+                .thenExecuteFor({SETTLE_TICKS}, () -> highest[0] = Math.max(highest[0], target.getY()))
+                .thenExecute(() -> {{
+                    try (actor) {{
+                        double before = flat(targetStart, casterStart);
+                        double after = flat(target.position(), player.position());
+                        if (kind.equals("SHOVE_PUSH")) {{
+                            test.assertTrue(after > before + 0.1, "逼退：人没被推开 " + before + " → " + after + " " + id);
+                            test.assertTrue(highest[0] - targetStart.y < 0.2,
+                                    "逼退：人被原版击退抛起来了（站位没接管位移）高出 " + (highest[0] - targetStart.y) + " " + id);
+                        }}
+                        if (kind.equals("SHOVE_PULL")) {{
+                            test.assertTrue(after < before - 0.2, "拉近：人没被拉过来 " + before + " → " + after + " " + id);
+                        }}
+                    }}
+                }}).thenSucceed();
+    }}
+
+    private static void face(ServerPlayer player, ServerPlayer partner, double distance, double facing) {{
+        // 对手站在这一式打得到的方位和距离上，面朝施放者。
+        double reach = Math.min(1.6, distance - 0.4);
+        double radians = Math.toRadians(facing);
+        var at = player.position().add(-Math.sin(radians) * reach, 0, Math.cos(radians) * reach);
+        partner.teleportTo(at.x, at.y, at.z);
+        partner.setYRot(player.getYRot() + 180);
+        partner.setYHeadRot(player.getYRot() + 180);
+    }}
+
+    /** 绊倒用例里对手的腿：比站位设置里「站不稳」的门槛低得多（同 Technique TechniqueShoveGameTest）。 */
+    private static final double LAME_LEGS = 0.3;
+    /** 绊倒用例里腿伤了的人；名单外的不报，监听只登记一次。 */
+    private static final java.util.Set<UUID> LAME = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static boolean listeningLame;
+
+    private static void trip(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                             InteractionHand hand) {{
+        // 绊倒：真出这一式，打中一个腿伤过门槛的人，他要倒地。站得稳的只踉跄（受击硬直），可伤害附属每一下都给
+        // 受击硬直，看踉跄分不出接没接；倒地只有绊倒给。牛没有功法身体，挂不上倒地，所以对手用人。
+        if (!listeningLame) {{
+            listeningLame = true;
+            dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope.LEG_CAPABILITY.register(entity ->
+                    LAME.contains(entity.getUUID()) ? java.util.OptionalDouble.of(LAME_LEGS) : java.util.OptionalDouble.empty());
+        }}
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var other = StoryPlayer.join(test, UUID.randomUUID());
+        var player = fighter(test, actor, armed, hand);
+        var target = fighter(test, other, false, InteractionHand.MAIN_HAND);
+        face(player, target, distance, facing);
+        LAME.add(target.getUUID());
+        float before = target.getHealth();
+        var result = cast(player, id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+        test.runAfterDelay(hit, () -> {{
+            try (actor; other) {{
+                // 到期的那一下可能正在这次 tick 里才交付，腿伤名单要留到核完再撤。
+                TechniqueFabric.service().tick();
+                test.assertTrue(target.getHealth() < before, "这一下没打中对手，测不出绊倒 " + id);
+                var service = TechniqueFabric.service();
+                test.assertTrue(service.staggerRemainingMillis(target.getUUID(),
+                        dev.kizuna.meridian.technique.server.TechniqueService.StaggerKind.DOWN) > 0,
+                        "绊倒：腿伤了的人挨这一下没倒地 " + id + "（" + (target.isAlive() ? "活着" : "打死了") + "，血 "
+                        + before + " → " + target.getHealth() + "，受击硬直 " + service.staggerRemainingMillis(target.getUUID(),
+                        dev.kizuna.meridian.technique.server.TechniqueService.StaggerKind.HIT) + " 毫秒，腿 "
+                        + dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope.footing(target).legCapability() + "）");
+                test.succeed();
+            }} finally {{
+                LAME.remove(target.getUUID());
+            }}
+        }});
+    }}
+
+    /** 时机用例的对照组抬高这么多格，两组的式都够不着另一组。 */
+    private static final int CONTROL_RISE = 8;
+
+    private static void timing(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                               InteractionHand hand, String partnerId, boolean partnerArmed, int casterStart,
+                               int partnerStart, boolean intercept, double punish) {{
+        // 时机：对手（另一个读了本书的人）正在出式，这一式在它的起手（截击）或收势（加重）里打中。
+        // 伤害附属每一下都给受击硬直，看硬直分不出接没接；所以头顶另摆一组对照（同样两个人，对手不出式），
+        // 截击看出手者收到的命中提示标了截击、对照那边不标；加重看这边掉的血比对照多出倍率的一半以上。
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var other = StoryPlayer.join(test, UUID.randomUUID());
+        var watcher = StoryPlayer.join(test, UUID.randomUUID());
+        var idle = StoryPlayer.join(test, UUID.randomUUID());
+        var player = fighter(test, actor, armed, hand);
+        var partner = fighter(test, other, partnerArmed, InteractionHand.MAIN_HAND);
+        var calm = fighter(test, watcher, armed, hand);
+        var still = fighter(test, idle, partnerArmed, InteractionHand.MAIN_HAND);
+        calm.teleportTo(calm.getX(), calm.getY() + CONTROL_RISE, calm.getZ());
+        floor(test, calm);
+        face(player, partner, distance, facing);
+        face(calm, still, distance, facing);
+        // 加重时对手先出手，它那一下打到施放者会打断施放者的起手；这条只测施放者打对手。
+        spare(player);
+        float[] health = {{0, 0}};
+        // 两人按各自的起手刻出式：对手先或后起手，由用例算好，到位那一刻对手正好在窗口里。对照组的对手不出式。
+        Runnable partnerCast = () -> {{
+            var result = cast(partner, partnerId);
+            test.assertTrue(result.hasBinding(), "对手没起手 " + partnerId + " " + result);
+        }};
+        if (partnerStart == 0) {{
+            partnerCast.run();
+        }} else {{
+            test.runAfterDelay(partnerStart, partnerCast);
+        }}
+        Runnable casterCast = () -> {{
+            for (var caster : List.of(player, calm)) {{
+                var result = cast(caster, id);
+                test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+            }}
+        }};
+        if (casterStart == 0) {{
+            casterCast.run();
+        }} else {{
+            test.runAfterDelay(casterStart, casterCast);
+        }}
+        test.runAfterDelay(casterStart + hit - 1, () -> {{
+            health[0] = partner.getHealth();
+            health[1] = still.getHealth();
+        }});
+        test.runAfterDelay(casterStart + hit, () -> {{
+            try (actor; other; watcher; idle) {{
+                TechniqueFabric.service().tick();
+                float timed = health[0] - partner.getHealth();
+                float plain = health[1] - still.getHealth();
+                test.assertTrue(timed > 0, "这一下没打中对手，测不出时机 " + id + "（施放者硬直 "
+                        + TechniqueFabric.service().staggerRemainingMillis(player.getUUID()) + " 毫秒，两人相距 "
+                        + flat(player.position(), partner.position()) + "）");
+                test.assertTrue(plain > 0, "对照那一下没打中，比不出时机 " + id);
+                if (intercept) {{
+                    test.assertTrue(intercepted(actor, partner), "截击：在对手起手里打中，命中提示却没标截击 " + id);
+                    test.assertTrue(!intercepted(watcher, still), "截击：对手没出式也标了截击 " + id);
+                }} else {{
+                    test.assertTrue(timed > plain * (1 + (punish - 1) / 2),
+                            "加重：收势里打中掉了 " + timed + "，平常一下 " + plain + "，没加重 " + id);
+                }}
+                test.succeed();
+            }}
+        }});
+    }}
+
+    private static boolean intercepted(StoryPlayer seat, ServerPlayer target) {{
+        // 出手者收到的命中提示里，有没有打在这个人身上、标了截击的。
+        return seat.packets()
+                .filter(payload -> payload.type().equals(
+                        dev.kizuna.meridian.technique.fabric.world.TechniqueHitFeel.CHANNEL.type()))
+                .map(payload -> {{
+                    try {{
+                        return dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HitFeel.parseFrom(
+                                ((dev.kizuna.meridian.fabric.ProtobufChannel.Payload) payload).bytes());
+                    }} catch (com.google.protobuf.InvalidProtocolBufferException failure) {{
+                        throw new IllegalStateException("命中提示无法解码", failure);
+                    }}
+                }})
+                .anyMatch(feel -> feel.getTargetEntityId() == target.getId() && feel.getIntercepted());
+    }}
+
+"""
+
+
+SETTLE_FLOOR = 4  # 站位用例铺石地的半边长（格）
+
+
 def gametest_story(book, clocks, nums, rules):
     spec = book.gametest
     cls = spec["class"]
@@ -1604,6 +2098,7 @@ def gametest_story(book, clocks, nums, rules):
         fist(test, {const});
     }}
 """)
+                tests += settle_tests(book, form, c, n, "MAIN_HAND", clocks)
                 continue
             rows.append(f'    private static final Form {const} = new Form(PREFIX + "{form.id}", "{volume.id}", '
                         f"{c.warmup // 50}, {n.multiplier:.2f}, {n.arm_watts}, {n.work_seconds}, {num(n.distance)}, "
@@ -1614,6 +2109,7 @@ def gametest_story(book, clocks, nums, rules):
         strike(test, {const}, InteractionHand.{hand});
     }}
 """)
+            tests += settle_tests(book, form, c, n, hand, clocks)
     volumes = ", ".join(f'"{v.id}"' for v in book.volumes)
     # 内功卷学的门槛是本行经开着：读卷的用例先把各内功式的本行两经开了（兵器书为空表）。
     element_meridians = []
@@ -1905,7 +2401,7 @@ public final class {cls} {{
                 }}).thenSucceed();
     }}
 
-    private static boolean read(ServerPlayer player, String volume) {{
+{settle_helpers(book, spec)}    private static boolean read(ServerPlayer player, String volume) {{
         var hand = InteractionHand.MAIN_HAND;
         var scroll = new ItemStack(TechniqueScrollItems.scrolls().get(Identifier.parse(PREFIX + volume + "_scroll")));
         player.setItemInHand(hand, scroll);

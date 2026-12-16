@@ -76,6 +76,13 @@ final class TechniqueCombatEffects {
                 throw TechniqueErrors.invalid("weapon_strike.knockback", "写了站位的兵器击击退必须为 0");
             }
         }
+        if (strike.hasExploit()) {
+            // 接续换上的站位同样接管挪人，原版击退要为 0。
+            TechniqueExploits.validate(strike.getExploit(), "weapon_strike.exploit");
+            if (strike.getExploit().hasShove() && strike.getKnockback().getValue() != 0) {
+                throw TechniqueErrors.invalid("weapon_strike.knockback", "接续写了站位的兵器击击退必须为 0");
+            }
+        }
         if (strike.hasInjuryOverride() && strike.getInjuryOverride() != InjuryKind.CUTTING
                 && strike.getInjuryOverride() != InjuryKind.BLUNT) {
             throw TechniqueErrors.invalid("injury_override", "未知致伤覆盖");

@@ -56,6 +56,11 @@ public final class TechniqueShoveScope {
         settings = TechniqueShoveSettings.load();
     }
 
+    /** 弱的那条腿低于这个能力比算站不稳；接续的腿伤、臂伤也用这个门槛。 */
+    public static double unsteadyLegCapability() {
+        return settings.scale().unsteadyLegCapability();
+    }
+
     /** 目标此刻的脚下：腿的能力比、蹲没蹲着、在不在出腿。 */
     public static Footing footing(LivingEntity target) {
         double legs = LEG_CAPABILITY.invoker().legCapability(target).orElse(Footing.STEADY.legCapability());

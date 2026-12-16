@@ -155,6 +155,13 @@ class GeneratorTest(unittest.TestCase):
                                  ).replace('clip = "demo_b"', 'clip = "demo_b"\n'
                                            'twist = { kind = "时机", sub = "截击", effect = "起手内打断" }')
         (self.book / "demo_upper.card.toml").write_text(twisted, encoding="utf-8")
+        # 写了时机却没有结算它的字段：说明文字在骗人，不收（TWIST-WIRING 12-16）。
+        errors = "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+        self.assertIn("demo_sweep：twist 写了时机·截击，却没有结算它的字段（要写 timing INTERCEPT）", errors)
+        twisted = twisted.replace('sub = "截击", effect = "起手内打断" }',
+                                  'sub = "截击", effect = "起手内打断" }\n'
+                                  'timing = { kind = "INTERCEPT", stagger_millis = 600 }')
+        (self.book / "demo_upper.card.toml").write_text(twisted, encoding="utf-8")
         self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
         bad = twisted.replace('sub = "截击"', 'sub = "逼退"').replace('part = "躯干"', 'part = "肚子"')
         (self.book / "demo_upper.card.toml").write_text(bad, encoding="utf-8")
@@ -168,6 +175,7 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("| demo_sweep | 时机·截击 | 起手内打断 |", report)
         self.assertIn("躯干｜低→腿 仰→头", report)
         catalog = (self.repo / "fabric/src/main/resources" / book.catalog).read_text(encoding="utf-8")
+        self.assertIn("timing { kind: INTERCEPT", catalog)
         self.assertNotIn("截击", catalog)
 
     def test_generates_parseable_catalog_with_clip_timing_and_stamina_only_cost(self):
@@ -373,6 +381,70 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(strikes[1]["shove"][0]["kind"], ["SHOVE_PULL"])
         self.assertEqual(strikes[1]["timing"][0]["stagger_millis"], ["600"])
         self.assertEqual(strikes[1]["knockback"][0]["value"], ["0"])
+        # 写了 shove 的式进 no_knockback：原版受击击退不能叠在推拉上（式卡击退是 0.5，照旧也要进）。
+        still = (self.repo / "fabric/src/main/resources/data/minecraft/tags/damage_type/no_knockback.json")
+        self.assertIn("demo:demo_sweep_main_hand", still.read_text(encoding="utf-8"))
+
+    def test_exploit_is_checked_and_written_into_the_strike(self):
+        # 接续：式卡 exploit 照 Technique 的规矩先查（条件、后果、各项数值），写对了出到打击块；接续里写了站位，
+        # 这一下击退也出 0、进 no_knockback（和式本身写站位同一条规矩）。
+        def write(extra):
+            card = VOLUME.replace('knockback = 0.5', f'knockback = 0.5\n{extra}')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertIn("至少要有一项后果", write('exploit = { when = ["腿伤"] }'))
+        self.assertIn("exploit.when 应取", write('exploit = { when = ["走神"], dose = 1.5 }'))
+        self.assertIn("exploit.when 同一条写了两遍", write('exploit = { when = ["腿伤", "腿伤"], dose = 1.5 }'))
+        self.assertIn("exploit.dose 要在 (1, 3]", write('exploit = { when = ["腿伤"], dose = 4 }'))
+        self.assertIn("exploit.shove SHOVE_TRIP 要写且只写", write('exploit = { when = ["腿伤"], shove = { kind = "SHOVE_TRIP" } }'))
+        self.assertIn("exploit.stagger_millis", write('exploit = { when = ["硬直"], stagger_millis = 9000 }'))
+        self.assertIn("status 必填", write('exploit = { when = [{ route = "CHEST_LUNG" }], dose = 1.5 }'))
+        good = ('exploit = { when = ["腿伤", "硬直"], dose = 1.5, unblockable = true, '
+                'shove = { kind = "SHOVE_TRIP", down_millis = 1200 }, placement = { main = "legs" } }')
+        self.assertEqual(write(good), "")
+        self.gen()
+        catalog = parse((self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8"))
+        strikes = [e["weapon_strike"][0] for d in catalog["definitions"] for e in d["effects"] if "weapon_strike" in e]
+        self.assertNotIn("exploit", strikes[0])
+        exploit = strikes[1]["exploit"][0]
+        self.assertEqual([a["state"] for a in exploit["any"]], [["EXPLOIT_LEG_HURT"], ["EXPLOIT_STAGGERED"]])
+        self.assertEqual(exploit["dose_multiplier"][0]["value"], ["1.5"])
+        self.assertEqual(exploit["shove"][0]["kind"], ["SHOVE_TRIP"])
+        self.assertEqual(exploit["placement"][0]["main"], ["legs"])
+        self.assertEqual(exploit["unblockable"], ["true"])
+        self.assertEqual(strikes[1]["knockback"][0]["value"], ["0"])
+        still = (self.repo / "fabric/src/main/resources/data/minecraft/tags/damage_type/no_knockback.json")
+        self.assertIn("demo:demo_sweep_main_hand", still.read_text(encoding="utf-8"))
+
+    def test_shove_or_timing_twist_needs_its_settlement(self):
+        # 站位、时机写了就要有结算：拉开认撤步，逼退认拳掌侧向击退，其余只认 shove/timing（TWIST-WIRING 12-16）。
+        book = BOOK.replace('lore = "测试书"', 'lore = "测试书"\nplaystyle = "控距离"')
+        (self.book / "book.toml").write_text(book, encoding="utf-8")
+
+        def errors(sweep_extra):
+            card = VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\n'
+                                  'twist = { kind = "落点", effect = "平视落躯干", part = "躯干" }'
+                                  ).replace('clip = "demo_b"', f'clip = "demo_b"\n{sweep_extra}')
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        retreat = 'twist = { kind = "站位", sub = "拉开", effect = "退开" }'
+        self.assertIn("twist 写了站位·拉开，却没有结算它的字段", errors(retreat))
+        self.assertIn("twist 写了站位·拉开", errors(retreat + '\nshove = { kind = "SHOVE_PUSH", distance = 1 }'))
+        self.assertEqual(errors(retreat + '\nshove = { kind = "SHOVE_RETREAT", distance = 1 }'), "")
+        # 样例式原有朝前上步 1.5 格：朝前上步不算拉开，改成向后撤步才算。
+        self.assertIn("twist 写了站位·拉开", errors(retreat))
+        VOLUME_BACK = 'lunge = { distance = 1.5, direction = "BACKWARD" }'
+        card = VOLUME.replace('lunge = { distance = 1.5 }', VOLUME_BACK).replace(
+            'clip = "demo_a"', 'clip = "demo_a"\ntwist = { kind = "落点", effect = "平视落躯干", part = "躯干" }'
+        ).replace('clip = "demo_b"', f'clip = "demo_b"\n{retreat}')
+        (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+        self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+        trip = 'twist = { kind = "站位", sub = "绊倒", effect = "站不稳的倒地" }'
+        self.assertIn("要写 shove SHOVE_TRIP", errors(trip))
+        punish = 'twist = { kind = "时机", sub = "加重", effect = "收招挨打加重" }'
+        self.assertIn("要写 timing PUNISH", errors(punish + '\ntiming = { kind = "INTERCEPT", stagger_millis = 600 }'))
 
     def test_head_neck_aim_goes_to_its_own_tag_only(self):
         # 瞄颈的式进 aim/head_neck，不再一律进 aim/torso（Story 87da824 手挪过的四式）。

@@ -27,7 +27,7 @@ subprojects {
 }
 
 tasks.named('assemble') { dependsOn ':shared:assemble', ':server:assemble', ':fabric:assemble' }
-tasks.named('check') { dependsOn ':shared:check', ':server:check', ':fabric:check', 'checkDocs' }
+tasks.named('check') { dependsOn ':shared:check', ':server:check', ':fabric:check', 'checkDocs', 'checkScripts' }
 tasks.named('clean') { dependsOn ':shared:clean', ':server:clean', ':fabric:clean' }
 tasks.register('test') {
     group = 'verification'
@@ -36,4 +36,9 @@ tasks.register('test') {
 tasks.register('checkDocs', Exec) {
     group = 'verification'
     commandLine 'python3', 'scripts/check_docs.py'
+}
+// 式卡生成器、配平、文案脚本的 Python 单测（scripts/tests）；生成器是 Story 各书生成物的唯一来源，单测红了整仓就红。
+tasks.register('checkScripts', Exec) {
+    group = 'verification'
+    commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'scripts/tests'
 }

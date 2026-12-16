@@ -9,6 +9,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueEffe
 import dev.kizuna.meridian.technique.server.TechniqueBenefits;
 import dev.kizuna.meridian.technique.server.TechniqueCatalogSource;
 import dev.kizuna.meridian.technique.server.TechniqueConditions;
+import dev.kizuna.meridian.technique.server.TechniqueExploits;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,12 +18,12 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 
 /** 初始化目录驱动原版效果注册，内容包只提供数据、语言与贴图。 */
 public final class TechniqueStatusBenefits {
@@ -85,6 +86,18 @@ public final class TechniqueStatusBenefits {
                     }
                     for (TargetStatus target : targets) {
                         requireCondition(source.source() + " " + technique.getId(), target);
+                    }
+                    // 接续额外挂的状态和「带状态」条件里的状态，同样要已登记。
+                    var exploit = TechniqueExploits.exploit(effect);
+                    if (exploit.isPresent()) {
+                        for (TargetStatus target : exploit.get().getTargetStatusesList()) {
+                            requireCondition(source.source() + " " + technique.getId(), target);
+                        }
+                        for (var condition : exploit.get().getAnyList()) {
+                            if (!condition.getStatusId().isEmpty()) {
+                                get(condition.getStatusId());
+                            }
+                        }
                     }
                     for (TargetStatus cost : casterCost(effect).getStatusesList()) {
                         requireCost(source.source() + " " + technique.getId(), cost);

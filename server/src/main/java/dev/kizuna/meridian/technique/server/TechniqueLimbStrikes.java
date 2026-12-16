@@ -117,6 +117,14 @@ public final class TechniqueLimbStrikes {
             require(strike.getKnockbackKind() == LegKnockbackKind.NONE, "limb_strike.knockback_kind",
                     "写了站位的肢击击退方式必须为 NONE");
         }
+        if (strike.hasExploit()) {
+            // 接续改落点和点名部位一样说不清听哪个；接续换上的站位同样要求不击退。
+            TechniqueExploits.validate(strike.getExploit(), "limb_strike.exploit");
+            require(!strike.getExploit().hasPlacement() || strike.getPartCase() == LimbStrike.PartCase.PART_NOT_SET,
+                    "limb_strike.exploit.placement", "接续的落点和点名部位不能同时写");
+            require(!strike.getExploit().hasShove() || strike.getKnockbackKind() == LegKnockbackKind.NONE,
+                    "limb_strike.knockback_kind", "接续写了站位的肢击击退方式必须为 NONE");
+        }
         validateAttachments(strike.getAttachmentsList());
         require(!strike.hasDisarm() || strike.getDisarm(), "limb_strike.disarm", "卸兵器只接受 true");
     }

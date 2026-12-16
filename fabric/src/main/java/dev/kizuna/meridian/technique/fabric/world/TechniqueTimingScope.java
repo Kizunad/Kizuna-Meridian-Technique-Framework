@@ -85,6 +85,13 @@ public final class TechniqueTimingScope {
         return target.isBlocking() && TechniqueWorldBlocking.facesSource(target, source);
     }
 
+    /** 接续给的硬直：基准毫秒按施放者身体加成缩放，目标能力比按 1，和时机同一套上下限与移动倍率。 */
+    static void stagger(LivingEntity target, long baseMillis, double casterScale) {
+        long millis = settings.scale().millis(baseMillis, casterScale, 1);
+        TechniqueFabric.service().stagger(target.getUUID(), new TechniqueService.Stagger(millis,
+                settings.movementMultiplier()));
+    }
+
     /** 真打中以后：截击断掉对方那一式并出一声，两种都按双方身体给硬直。casterScale 是施放者的身体加成。 */
     public static void settle(LivingEntity target, Judgement judgement, double casterScale) {
         // 已经打死的不再给硬直；那一式可能已被这一下的受击硬直断掉，照样算截击。

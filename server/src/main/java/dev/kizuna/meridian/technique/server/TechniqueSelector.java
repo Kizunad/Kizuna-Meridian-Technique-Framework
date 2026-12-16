@@ -18,6 +18,11 @@ public final class TechniqueSelector {
     private static final double DISTANCE_BONUS = 0.25;
     private static final double FLEEING_COMBAT_BONUS = 0.5;
     private static final double SECONDARY_CONTEXT_FACTOR = 0.5;
+    /** 接续此刻成立的式，分数再乘的倍率；占位，config/meridian-technique-exploit-ai.toml 的 ready_weight 可改。 */
+    public static final double DEFAULT_EXPLOIT_READY_WEIGHT = 2;
+    /** 接续倍率最高到这么多，免得一条配置把别的式全挤出加权池。 */
+    public static final double MAX_EXPLOIT_READY_WEIGHT = 10;
+    private static volatile double exploitReadyWeight = DEFAULT_EXPLOIT_READY_WEIGHT;
 
     private TechniqueSelector() {
         // 选择过程只读取调用方提供的快照，不保存随机数或身体状态。
@@ -121,11 +126,21 @@ public final class TechniqueSelector {
         TARGET_ARMORED
     }
 
+    /**
+     * 战斗情境。{@code exploitTarget} 是对手此刻身上的东西（宿主用 {@code TechniqueExploitScope.read} 读，
+     * 和结算读的是同一份、同一个门槛）；没给的宿主不看接续。
+     */
     public record CombatContext(Set<CombatFact> facts, TechniqueProgress progress,
-                                Optional<TargetContext> target) {
+                                Optional<TargetContext> target,
+                                Optional<TechniqueExploits.TargetState> exploitTarget) {
         public CombatContext(Set<CombatFact> facts, TechniqueProgress progress) {
             // 近战情境没有远程观察，不为射击凭空补造目标或弹药事实。
             this(facts, progress, Optional.empty());
+        }
+
+        public CombatContext(Set<CombatFact> facts, TechniqueProgress progress, Optional<TargetContext> target) {
+            // 没读对手现状的旧宿主照旧，不看接续。
+            this(facts, progress, target, Optional.empty());
         }
 
         public CombatContext {
@@ -133,7 +148,21 @@ public final class TechniqueSelector {
             facts = Set.copyOf(facts);
             TechniqueState.validate(progress);
             Objects.requireNonNull(target);
+            Objects.requireNonNull(exploitTarget);
         }
+    }
+
+    /** 开服时按配置设接续倍率；(1, 10] 之外拒绝。 */
+    public static void exploitReadyWeight(double weight) {
+        if (!(weight > 1 && weight <= MAX_EXPLOIT_READY_WEIGHT)) {
+            throw new IllegalArgumentException("接续倍率要大于 1、不超过 " + MAX_EXPLOIT_READY_WEIGHT + "：" + weight);
+        }
+        exploitReadyWeight = weight;
+    }
+
+    /** 此刻用的接续倍率。 */
+    public static double exploitReadyWeight() {
+        return exploitReadyWeight;
     }
 
     public record Context(TechniqueRegistry registry, Situation situation, Availability availability,
@@ -295,11 +324,33 @@ public final class TechniqueSelector {
                 result *= multiplier.getValue();
             }
         }
+        if (exploitReady(definition, context.combat().exploitTarget())) {
+            result *= exploitReadyWeight;
+        }
         double rangedWeight = contextWeight(result, context.combat().target(), hints);
         if (!Double.isFinite(rangedWeight)) {
             return 0;
         }
         return rangedWeight;
+    }
+
+    static boolean exploitReady(TechniqueDefinition definition, Optional<TechniqueExploits.TargetState> target) {
+        // 这一式里有一下打击写了接续、对手此刻正好满足：只影响挑哪一式，不改伤害、时序、冷却。
+        if (target.isEmpty()) {
+            return false;
+        }
+        TechniqueExploits.TargetState state = target.orElseThrow();
+        for (TechniqueEffect effect : definition.getEffectsList()) {
+            if (effect.hasWeaponStrike() && effect.getWeaponStrike().hasExploit()
+                    && TechniqueExploits.holds(effect.getWeaponStrike().getExploit(), state)) {
+                return true;
+            }
+            if (effect.hasLimbStrike() && effect.getLimbStrike().hasExploit()
+                    && TechniqueExploits.holds(effect.getLimbStrike().getExploit(), state)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static double contextWeight(double base, Optional<TargetContext> target, CombatAiHints hints) {

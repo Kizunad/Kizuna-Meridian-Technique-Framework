@@ -53,12 +53,13 @@ public final class TechniqueHitFeelGameTest {
                 var sources = level.damageSources();
                 strike(target, sources.fall(), LIGHT_DAMAGE);
                 strike(target, sources.explosion(attacker, attacker), LIGHT_DAMAGE);
-                context.assertTrue(hits(connection).isEmpty(), "摔伤或爆炸被报成了打中：" + hits(connection));
+                context.assertTrue(hits(connection, target).isEmpty(),
+                        "摔伤或爆炸被报成了打中：" + hits(connection, target));
                 strike(target, sources.mobAttack(attacker), GRAZE_DAMAGE);
                 strike(target, sources.mobAttack(attacker), LIGHT_DAMAGE);
                 strike(target, sources.mobAttack(attacker), HEAVY_DAMAGE);
                 strike(target, sources.mobAttack(attacker), LETHAL_DAMAGE);
-                List<HitFeel> hits = hits(connection);
+                List<HitFeel> hits = hits(connection, target);
                 context.assertTrue(hits.stream().map(HitFeel::getTier).toList().equals(
                         List.of(HitTier.GRAZE, HitTier.LIGHT, HitTier.HEAVY, HitTier.BREAK)),
                         "档位不对：" + hits.stream().map(HitFeel::getTier).toList());
@@ -122,6 +123,11 @@ public final class TechniqueHitFeelGameTest {
         // 连着打几下：每下之前清掉受击后的无敌时间。
         target.invulnerableTime = 0;
         target.hurtServer((ServerLevel) target.level(), source, amount);
+    }
+
+    private static List<HitFeel> hits(RecordingConnection connection, LivingEntity target) {
+        // 旁观者看得见相邻用例里的打斗，只认打在本用例目标身上的那些。
+        return hits(connection).stream().filter(hit -> hit.getTargetEntityId() == target.getId()).toList();
     }
 
     private static List<HitFeel> hits(RecordingConnection connection) {

@@ -685,5 +685,60 @@
   "link": "https://opengameart.org/content/swishes-sound-pack",
   "edit": "aresample=44100,asetrate=44100*0.85,aresample=44100,lowpass=f=2400，最长 1.2s",
   "extra": true
+ },
+ {
+  "pool": "settle",
+  "name": "push",
+  "file": "settle/push.ogg",
+  "source": "impact-sounds/Audio/footstep_concrete_001.ogg + impact-sounds/Audio/footstep_concrete_003.ogg",
+  "pack": "Kenney Impact Sounds",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/impact-sounds",
+  "edit": "先后接（各取 0s 起 0.22s、0s 起 0.3s），aresample=44100,asetrate=44100*0.72,aresample=44100,lowpass=f=3800"
+ },
+ {
+  "pool": "settle",
+  "name": "pull",
+  "file": "settle/pull.ogg",
+  "source": "rpg-audio/Audio/cloth3.ogg + impact-sounds/Audio/footstep_carpet_002.ogg",
+  "pack": "Kenney RPG Audio + Kenney Impact Sounds",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/rpg-audio https://kenney.nl/assets/impact-sounds",
+  "edit": "先后接（各取 0s 起 0.3s、0s 起 0.25s），aresample=44100,asetrate=44100*1.08,aresample=44100"
+ },
+ {
+  "pool": "settle",
+  "name": "retreat",
+  "file": "settle/retreat.ogg",
+  "source": "rpg-audio/Audio/footstep04.ogg + rpg-audio/Audio/footstep05.ogg",
+  "pack": "Kenney RPG Audio",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/rpg-audio",
+  "edit": "先后接（各取 0s 起 0.18s、0s 起 0.22s），aresample=44100,asetrate=44100*1.15,aresample=44100,highpass=f=250"
+ },
+ {
+  "pool": "settle",
+  "name": "swap",
+  "file": "settle/swap.ogg",
+  "source": "rpg-audio/Audio/cloth4.ogg + rpg-audio/Audio/clothBelt2.ogg",
+  "pack": "Kenney RPG Audio",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/rpg-audio",
+  "edit": "叠混（各取 0s 起 0.45s、0s 起 0.45s），aresample=44100,asetrate=44100*1.25,aresample=44100,highpass=f=400"
+ },
+ {
+  "pool": "settle",
+  "name": "punish",
+  "file": "settle/punish.ogg",
+  "source": "impact-sounds/Audio/impactPunch_heavy_003.ogg + impact-sounds/Audio/impactSoft_heavy_001.ogg",
+  "pack": "Kenney Impact Sounds",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/impact-sounds",
+  "edit": "叠混（各取 0s 起 0.6s、0s 起 0.6s），aresample=44100,asetrate=44100*0.82,aresample=44100,lowpass=f=3000"
  }
 ]

@@ -109,16 +109,24 @@ public final class TechniqueHitFeel {
         FeelHint hint = source == null ? FeelHint.getDefaultInstance() : feel(source);
         // 落点作用域还在（受伤和死亡事件都在那一下伤害里触发），问得到这一击落在哪一组。
         String group = source == null ? "" : TechniquePlacementScope.aimedGroup(target, source).orElse("");
-        // 时机同理；挡住的一下没打中人，不算截击也不加重。
+        // 时机同理；挡住的一下没打中人，不算截击也不加重。接续加了剂量也算加重。
         Judgement judgement = source == null || blocked ? Judgement.NONE
                 : TechniqueTimingScope.current(target, source);
-        HitTier shown = judgement.punished() ? heavier(tier) : tier;
-        send(target, attacker, new Look(hint, shown, blocked, blockedSource, group, judgement.intercepted()));
+        boolean punished = judgement.punished()
+                || source != null && !blocked && TechniqueExploitScope.dosed(target, source);
+        HitTier shown = punished ? heavier(tier) : tier;
+        if (punished) {
+            // 加重那一声谁都听得见，不归只给出手者看的格斗特效管。
+            TechniqueSettleFeel.punished(attacker, target);
+        }
+        send(target, attacker, new Look(hint, shown, blocked, blockedSource, group, judgement.intercepted(),
+                punished));
     }
 
     private static void send(LivingEntity attacker, LivingEntity target, FeelHint feel) {
         send(target, attacker, new Look(feel, HitTier.BREAK, false,
-                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, "", false /* intercepted */));
+                BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, "", false /* intercepted */,
+                false /* punished */));
     }
 
     static HitTier heavier(HitTier tier) {
@@ -130,9 +138,9 @@ public final class TechniqueHitFeel {
         };
     }
 
-    /** 一条提示里除坐标外的内容；部位组为空表示没走落点，intercepted 表示这一下是截击。 */
+    /** 一条提示里除坐标外的内容；部位组为空表示没走落点，intercepted 表示截击，punished 表示加重。 */
     private record Look(FeelHint feel, HitTier tier, boolean blocked, BlockedAttackSource blockedSource,
-                        String group, boolean intercepted) { }
+                        String group, boolean intercepted, boolean punished) { }
 
     private static void send(LivingEntity target, LivingEntity attacker, Look look) {
         // 组好消息发给看得见两边的人；坐标全由服务端实体算出。
@@ -158,6 +166,7 @@ public final class TechniqueHitFeel {
                 .setFeel(look.feel())
                 .setPartGroup(look.group())
                 .setIntercepted(look.intercepted())
+                .setPunished(look.punished())
                 .build();
         for (ServerPlayer player : recipients(target, attacker)) {
             ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));

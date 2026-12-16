@@ -416,6 +416,11 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(strikes[1]["knockback"][0]["value"], ["0"])
         still = (self.repo / "fabric/src/main/resources/data/minecraft/tags/damage_type/no_knockback.json")
         self.assertIn("demo:demo_sweep_main_hand", still.read_text(encoding="utf-8"))
+        # 写了接续的式出一条用例：摆 when 的第一条，核加重、落点、绊倒；没写的式不出。
+        java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
+        self.assertIn('"EXPLOIT_LEG_HURT", 1.5, "legs", true);', java)
+        self.assertEqual(java.count("SettlesExploit("), 1)
+        self.assertIn("private static void exploit(GameTestHelper test", java)
 
     def test_shove_or_timing_twist_needs_its_settlement(self):
         # 站位、时机写了就要有结算：拉开认撤步，逼退认拳掌侧向击退，其余只认 shove/timing（TWIST-WIRING 12-16）。
@@ -445,6 +450,11 @@ class GeneratorTest(unittest.TestCase):
         self.assertIn("要写 shove SHOVE_TRIP", errors(trip))
         punish = 'twist = { kind = "时机", sub = "加重", effect = "收招挨打加重" }'
         self.assertIn("要写 timing PUNISH", errors(punish + '\ntiming = { kind = "INTERCEPT", stagger_millis = 600 }'))
+        # 接续：写 exploit 才算接上；绊倒本身按腿伤分倒地、踉跄，也认。
+        exploit = 'twist = { kind = "接续", effect = "腿伤就加重", needs = "腿伤" }'
+        self.assertIn("twist 写了接续，却没有结算它的字段", errors(exploit))
+        self.assertEqual(errors(exploit + '\nexploit = { when = ["腿伤"], dose = 1.5 }'), "")
+        self.assertNotIn("twist 写了接续", errors(exploit + '\nshove = { kind = "SHOVE_TRIP", down_millis = 1500 }'))
 
     def test_head_neck_aim_goes_to_its_own_tag_only(self):
         # 瞄颈的式进 aim/head_neck，不再一律进 aim/torso（Story 87da824 手挪过的四式）。

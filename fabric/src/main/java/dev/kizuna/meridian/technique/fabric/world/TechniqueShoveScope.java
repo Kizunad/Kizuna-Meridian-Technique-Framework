@@ -95,11 +95,24 @@ public final class TechniqueShoveScope {
             return;
         }
         Vec3 away = horizontal(target.position().subtract(caster.position()), caster);
+        // 真挪动了人才扬土出声；贴墙挪不动的不出。
         switch (shove.getKind()) {
-            case SHOVE_PUSH -> shift(target, away, meters(caster, target, shove, casterScale));
-            case SHOVE_PULL -> shift(target, away.reverse(),
-                    Math.min(meters(caster, target, shove, casterScale), pullRoom(caster, target)));
-            case SHOVE_RETREAT -> shift(caster, away.reverse(), meters(caster, target, shove, casterScale));
+            case SHOVE_PUSH -> {
+                if (shift(target, away, meters(caster, target, shove, casterScale))) {
+                    TechniqueSettleFeel.shifted(caster, target, TechniqueSettleFeel.Shift.PUSH);
+                }
+            }
+            case SHOVE_PULL -> {
+                if (shift(target, away.reverse(),
+                        Math.min(meters(caster, target, shove, casterScale), pullRoom(caster, target)))) {
+                    TechniqueSettleFeel.shifted(caster, target, TechniqueSettleFeel.Shift.PULL);
+                }
+            }
+            case SHOVE_RETREAT -> {
+                if (shift(caster, away.reverse(), meters(caster, target, shove, casterScale))) {
+                    TechniqueSettleFeel.shifted(caster, caster, TechniqueSettleFeel.Shift.RETREAT);
+                }
+            }
             case SHOVE_TRIP -> trip(target, shove, casterScale);
             case SHOVE_SWAP -> swap(caster, target);
             default -> { /* 校验已拒绝别的种类。 */ }
@@ -122,11 +135,11 @@ public final class TechniqueShoveScope {
         return Math.max(0, room);
     }
 
-    private static void shift(LivingEntity entity, Vec3 direction, double meters) {
-        // 只量墙不量脚下：被逼到崖边就该掉下去。量出能走多远，按脚下还是腾空折算初速度。
+    private static boolean shift(LivingEntity entity, Vec3 direction, double meters) {
+        // 只量墙不量脚下：被逼到崖边就该掉下去。量出能走多远，按脚下还是腾空折算初速度；返回挪没挪。
         double reach = TechniqueWorldSteps.clearance(entity, direction, meters);
         if (reach < MINIMUM_SHIFT) {
-            return;
+            return false;
         }
         boolean grounded = entity.onGround();
         if (grounded) {
@@ -134,6 +147,7 @@ public final class TechniqueShoveScope {
         }
         Vec3 velocity = TechniqueWorldSteps.velocity(direction, reach, MAX_METERS_PER_TICK, grounded);
         TechniqueWorldImpulses.apply(entity, ImpulseDirection.FORWARD, velocity);
+        return true;
     }
 
     private static void groundHop(LivingEntity entity) {
@@ -169,5 +183,6 @@ public final class TechniqueShoveScope {
         }
         caster.teleportTo(targetAt.x, targetAt.y, targetAt.z);
         target.teleportTo(casterAt.x, casterAt.y, casterAt.z);
+        TechniqueSettleFeel.swapped(caster, casterAt, targetAt);
     }
 }

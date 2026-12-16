@@ -18,7 +18,7 @@
 | 站位·绊倒 / 换位 | `shove` SHOVE_TRIP / SHOVE_SWAP |
 | 时机·截击 / 加重 | `timing` INTERCEPT / PUNISH |
 | 落点 | 不用另写，`gen` 照 twist 出 `placement` |
-| 接续 | 框架的接续结算做好以后加（TWIST-WIRING 第 ④ 批） |
+| 接续 | `exploit`（`when` 写目标此刻身上要有的、再写多一层后果）；也认 `shove` SHOVE_TRIP（绊倒本身按腿伤分倒地、踉跄） |
 
 ## 生成物只认式卡
 
@@ -71,7 +71,7 @@
 | `break_through` | 只配 `break_shield`：连盾带人的重手，先破盾（盾停 5 秒）、这一下照样打到人，生成 `shield_interaction: BREAK_BEFORE_HIT` 写在这一下上 | false |
 | `shove` | 站位结算（Framework `Shove`）：`{ kind = "SHOVE_PUSH"/"SHOVE_PULL"/"SHOVE_RETREAT", distance = 格 }`、`{ kind = "SHOVE_TRIP", down_millis }`、`{ kind = "SHOVE_SWAP" }`，写在这一下的打击块里。写了以后这一下击退出 0（拳掌击退方式出 `NONE`），人由站位结算推、拉、绊、换，伤害身份进 `minecraft:no_knockback`（原版受击击退不再叠上来）。`gen` 给每个写了 `shove` 的式在 `*CardGameTest` 里出一条 `<式>Settles<种类>` 用例，核结算真的发生。拳掌式也能写 | 无 |
 | `timing` | 时机结算（Framework `Timing`）：截击 `{ kind = "INTERCEPT", stagger_millis }`，对方起手窗口内打中就打断；加重 `{ kind = "PUNISH", punish_multiplier = (1, 3], stagger_millis }`，对方收势里打中伤害乘倍率。`gen` 同样出一条用例：同书另一式当对手在起手或收势里，这一下打中后对手要进受击硬直。拳掌式也能写 | 无 |
-| `exploit` | 接续结算（Technique `Exploit`，见 Contracts「接续」）：`when` 写目标此刻身上要有的，1–4 条、满足任一条就成立，取 `腿伤`、`臂伤`、`呼吸乱`、`眩晕`、`硬直`、`倒地`、`破盾`，或 `{ status = "<状态 ID>", route = "<路>" }`；后果至少一项：`dose`（(1, 3]，伤害再乘）、`placement`（同式卡 `placement`）、`statuses`（同式卡 `statuses`）、`shove`（同式卡 `shove`，顶替这一下原来的站位）、`unblockable = true`（目标举着盾也打到身上）、`stagger_millis`（(0, 5000]，受击硬直）。接续里写了 `shove`，这一下也照站位的规矩击退出 0、进 `minecraft:no_knockback`。拳掌式也能写 | 无 |
+| `exploit` | 接续结算（Technique `Exploit`，见 Contracts「接续」）：`when` 写目标此刻身上要有的，1–4 条、满足任一条就成立，取 `腿伤`、`臂伤`、`呼吸乱`、`眩晕`、`硬直`、`倒地`、`破盾`，或 `{ status = "<状态 ID>", route = "<路>" }`；后果至少一项：`dose`（(1, 3]，伤害再乘）、`placement`（同式卡 `placement`）、`statuses`（同式卡 `statuses`）、`shove`（同式卡 `shove`，顶替这一下原来的站位）、`unblockable = true`（目标举着盾也打到身上）、`stagger_millis`（(0, 5000]，受击硬直）。接续里写了 `shove`，这一下也照站位的规矩击退出 0、进 `minecraft:no_knockback`。`gen` 给每个写了 `exploit` 的式出一条 `<式>SettlesExploit` 用例：对手身上摆好 `when` 的第一条、头顶另一组不摆，核接续只在这边成立，写了 `dose`、`placement`、绊倒的再核掉血、落点组、倒地。拳掌式也能写 | 无 |
 | `aim` | 伤害标签 `aim/<aim>`：`torso` 或 `head_neck`（瞄颈、点喉的式）。兵器式主副手两个身份都进这一个标签 | torso |
 | `two_hand` | **暂不进流水线**，`check` 报错：Framework 主线不许显式主副手伤害身份配双手握持（`TechniqueCombatEffects.validateDamageTypes`），而流水线每式都要显式身份。12-04 太极、刀两部第一次跑 GameTest 时开服即崩，已从式卡拿掉 | 不可双手 |
 | `lunge` | 上步：`{ distance = 0–4 格, direction = "FORWARD"/"BACKWARD"/"TOWARD_TARGET", speed }`，在发力段开头走，另收双腿一笔体力 | 无 |

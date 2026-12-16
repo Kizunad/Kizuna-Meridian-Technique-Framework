@@ -1,7 +1,9 @@
 package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueSettleFeel;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueStaggers;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.EffectIntent;
@@ -23,15 +25,18 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static dev.kizuna.meridian.technique.server.CombatTechniqueFixtures.Hit;
 import static dev.kizuna.meridian.technique.server.Fixtures.Shape;
@@ -48,6 +53,8 @@ public final class TechniqueShoveGameTest {
     private static final Vec3 ORIGIN = new Vec3(2.5, 1, 1.5);
     private static final double APART = 1.5;
     private static final double FAR_APART = 4;
+    /** 贴墙时后背离墙面留的缝，小于结算认作挪动的最小距离。 */
+    private static final double FLUSH_GAP = 0.01;
     private static final double LANE = 3;
     private static final double PUSH_METERS = 1;
     private static final double PULL_METERS = 6;
@@ -72,6 +79,10 @@ public final class TechniqueShoveGameTest {
     /** 测试里谁的腿是伤的；监听只登记一次，按 UUID 查。 */
     private static final Set<UUID> LAME = ConcurrentHashMap.newKeySet();
     private static boolean listening;
+    /** 声音落在被挪的人脚下，容这么多格的偏差。 */
+    private static final double HEARD_NEAR = 0.3;
+    /** 倒地的减速修饰随僵直事件挂上，等两刻再看。 */
+    private static final int DOWN_SETTLE_TICKS = 2;
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void pushGoesFartherForAStrongerCaster(GameTestHelper context) {
@@ -185,6 +196,104 @@ public final class TechniqueShoveGameTest {
             context.assertTrue(target.getZ() - start.z > PUSH_METERS * MOVED_SHARE, "兵器击打中了却没逼退");
             finish(context, pair);
         });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pushSoundsItsOwnCueWhereTheTargetStood(GameTestHelper context) {
+        // 逼退真推动了人：在被推的人脚下响「逼退」那一声，只响一声。
+        Pair pair = pair(context, 0, APART);
+        Vec3 stood = pair.target().position();
+        List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(), push(), WEAK));
+        assertHeardOnce(context, heard, "push", stood);
+        finish(context, pair);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pullSoundsItsOwnCueWhereTheTargetStood(GameTestHelper context) {
+        // 拉近真拽动了人：在被拽的人脚下响「拉近」那一声。
+        Pair pair = pair(context, 0, FAR_APART);
+        Vec3 stood = pair.target().position();
+        List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(), pull(), WEAK));
+        assertHeardOnce(context, heard, "pull", stood);
+        finish(context, pair);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void retreatSoundsItsOwnCueWhereTheCasterStood(GameTestHelper context) {
+        // 拉开挪的是施放者：在施放者脚下响「拉开」那一声。
+        Pair pair = pair(context, 0, APART);
+        Vec3 stood = pair.caster().position();
+        List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(), retreat(), WEAK));
+        assertHeardOnce(context, heard, "retreat", stood);
+        finish(context, pair);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void pushIntoAWallMovesNobodyAndStaysSilent(GameTestHelper context) {
+        // 背后贴墙推不动：人没挪就不扬土、不出声。目标挪到后背紧挨墙面，一点余地都不留。
+        Pair pair = pair(context, 0, APART);
+        BlockPos behind = BlockPos.containing(pair.target().position()).south();
+        context.getLevel().setBlockAndUpdate(behind, Blocks.STONE.defaultBlockState());
+        context.getLevel().setBlockAndUpdate(behind.above(), Blocks.STONE.defaultBlockState());
+        Vec3 at = pair.target().position();
+        pair.target().snapTo(at.x, at.y, behind.getZ() - pair.target().getBbWidth() / 2 - FLUSH_GAP, 0, 0);
+        List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(), push(), WEAK));
+        context.assertTrue(heard.isEmpty(), "贴墙没推动也出了声：" + heard);
+        finish(context, pair);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void swapSoundsOnceBetweenTheTwoSpots(GameTestHelper context) {
+        // 换位换成了：两地中间响一声「换位」。
+        Pair pair = pair(context, 0, APART);
+        Vec3 middle = pair.caster().position().add(pair.target().position()).scale(HALF);
+        List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(),
+                Shove.newBuilder().setKind(ShoveKind.SHOVE_SWAP).build(), WEAK));
+        assertHeardOnce(context, heard, "swap", middle);
+        finish(context, pair);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void downedMobStopsCastingStrikingAndSlowsDown(GameTestHelper context) {
+        // 被绊倒在地的生物：起式被拦（僵直中）、原版近战打不出、移速降下来；同样站着的那个照常能打。
+        listen();
+        Pair lame = pair(context, 0, APART);
+        Pair upright = pair(context, LANE, APART);
+        double speed = lame.target().getAttributeValue(Attributes.MOVEMENT_SPEED);
+        LAME.add(lame.target().getUUID());
+        TechniqueShoveScope.settle(lame.caster(), lame.target(), trip(), WEAK);
+        LAME.remove(lame.target().getUUID());
+        Mob downed = lame.target();
+        context.runAfterDelay(DOWN_SETTLE_TICKS, () -> {
+            context.assertTrue(TechniqueStaggers.downed(downed), "绊倒了却没挂倒地减速");
+            context.assertTrue(TechniqueFabric.service().staggerRemainingMillis(downed.getUUID()) > 0,
+                    "倒地了起式还不拦（僵直中）");
+            context.assertTrue(downed.getAttributeValue(Attributes.MOVEMENT_SPEED) < speed, "倒地了移速没降");
+            context.assertTrue(!downed.doHurtTarget(context.getLevel(), lame.caster()), "倒地了原版近战还出手");
+            context.assertTrue(upright.target().doHurtTarget(context.getLevel(), upright.caster()),
+                    "站着的生物原版近战也打不出，测不出倒地的差别");
+            finish(context, lame, upright);
+        });
+    }
+
+    /** 一声结算音：事件名和响的位置。 */
+    private record Cue(String name, Vec3 at) { }
+
+    private static List<Cue> heard(Runnable settle) {
+        // 只在这一次结算期间听。
+        List<Cue> heard = new CopyOnWriteArrayList<>();
+        try (TechniqueSettleFeel.Listening listening =
+                     TechniqueSettleFeel.listen((name, at) -> heard.add(new Cue(name, at)))) {
+            settle.run();
+        }
+        return heard;
+    }
+
+    private static void assertHeardOnce(GameTestHelper context, List<Cue> heard, String name, Vec3 near) {
+        // 正好一声、是这种站位的、响在该响的地方。
+        context.assertTrue(heard.size() == 1, "该只响一声「" + name + "」，实际：" + heard);
+        context.assertTrue(heard.getFirst().name().equals(name), "响错了声：" + heard);
+        context.assertTrue(flat(heard.getFirst().at().subtract(near)) < HEARD_NEAR, "声音没响在该响的地方：" + heard);
     }
 
     private static Shove push() {

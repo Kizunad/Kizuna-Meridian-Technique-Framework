@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueSettleFeel;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
@@ -27,7 +28,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.DoubleSupplier;
 
 import static dev.kizuna.meridian.technique.server.CombatTechniqueFixtures.Hit;
 import static dev.kizuna.meridian.technique.server.CombatTechniqueFixtures.SECOND_STRIKE;
@@ -82,8 +86,10 @@ public final class TechniqueTimingGameTest {
     public void punishHitsHarderWhileTheTargetRecovers(GameTestHelper context) {
         // 最后一击出完、正在收势：伤害翻倍并硬直，但收势照走，不打断。
         Duel duel = duel(context);
-        double lost = strikeAt(duel, PUNISH, SECOND_STRIKE);
+        List<String> heard = new CopyOnWriteArrayList<>();
+        double lost = listening(heard, () -> strikeAt(duel, PUNISH, SECOND_STRIKE));
         context.assertTrue(Math.abs(lost - BASE_DAMAGE * PUNISH_MULTIPLIER) < LOOSE, "加重后的伤害不对：" + lost);
+        context.assertTrue(heard.equals(List.of("punish")), "加重没响那一声闷重的：" + heard);
         context.assertTrue(staggered(duel) && casting(duel), "加重没有硬直，或把收势打断了");
         finish(context, duel);
     }
@@ -92,10 +98,19 @@ public final class TechniqueTimingGameTest {
     public void punishDuringTheWindupIsAPlainHit(GameTestHelper context) {
         // 加重只认收招：对方起手时打中，伤害照常、没有硬直、不打断。
         Duel duel = duel(context);
-        double lost = strikeAt(duel, PUNISH, WINDING_MILLIS);
+        List<String> heard = new CopyOnWriteArrayList<>();
+        double lost = listening(heard, () -> strikeAt(duel, PUNISH, WINDING_MILLIS));
         context.assertTrue(Math.abs(lost - BASE_DAMAGE) < LOOSE, "起手时打中也加重了：" + lost);
+        context.assertTrue(heard.isEmpty(), "没加重也响了结算音：" + heard);
         context.assertTrue(casting(duel) && !staggered(duel), "加重在起手时打断或硬直了对方");
         finish(context, duel);
+    }
+
+    private static double listening(List<String> heard, DoubleSupplier strike) {
+        // 只在这一下期间听结算音，记下事件名。
+        try (TechniqueSettleFeel.Listening listening = TechniqueSettleFeel.listen((name, at) -> heard.add(name))) {
+            return strike.getAsDouble();
+        }
     }
 
     private static Duel duel(GameTestHelper context) {

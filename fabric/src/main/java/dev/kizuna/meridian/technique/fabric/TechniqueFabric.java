@@ -4,6 +4,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.kizuna.meridian.fabric.MeridianCommands;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssistNetworking;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueExploitAiSettings;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeapNetworking;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLeaps;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSounds;
@@ -228,6 +229,7 @@ public final class TechniqueFabric implements ModInitializer {
         TechniquePlacementScope.start();
         TechniqueTimingScope.start();
         TechniqueShoveScope.start();
+        TechniqueExploitAiSettings.start();
         TechniqueAimAssist.start();
         created.addSoundListener(TechniqueSounds.listener(server));
         created.addCastCheck((entityUuid, request) -> TechniqueAfflictions.castRejection(server, entityUuid));

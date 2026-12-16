@@ -104,5 +104,35 @@
       "meridian_technique:pool/breath/out_b",
       "meridian_technique:pool/breath/recover"
     ]
+  },
+  "settle.push": {
+    "subtitle": "subtitles.meridian_technique.settle.push",
+    "sounds": [
+      "meridian_technique:pool/settle/push"
+    ]
+  },
+  "settle.pull": {
+    "subtitle": "subtitles.meridian_technique.settle.pull",
+    "sounds": [
+      "meridian_technique:pool/settle/pull"
+    ]
+  },
+  "settle.retreat": {
+    "subtitle": "subtitles.meridian_technique.settle.retreat",
+    "sounds": [
+      "meridian_technique:pool/settle/retreat"
+    ]
+  },
+  "settle.swap": {
+    "subtitle": "subtitles.meridian_technique.settle.swap",
+    "sounds": [
+      "meridian_technique:pool/settle/swap"
+    ]
+  },
+  "settle.punish": {
+    "subtitle": "subtitles.meridian_technique.settle.punish",
+    "sounds": [
+      "meridian_technique:pool/settle/punish"
+    ]
   }
 }

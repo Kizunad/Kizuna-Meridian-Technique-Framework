@@ -437,7 +437,8 @@ public final class TechniqueWorldEffects {
         Placement placement = TechniqueExploitScope.placement(data.strike().getPlacement(), exploit);
         boolean damaged = TechniqueTimingScope.during(target, data.source(), judgement,
                 () -> TechniquePlacementScope.land(actor, target, data.source(), placement,
-                        () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose)));
+                        () -> TechniqueExploitScope.during(target, data.source(), exploit,
+                                () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose))));
         if (blocked && mode == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
             disableShield(target, data.strike().getShieldCooldownMillis());
         }

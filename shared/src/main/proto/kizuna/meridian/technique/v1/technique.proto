@@ -549,6 +549,7 @@ message HitFeel {
   // 这一击按落点结算到的部位组（head、torso、arms、legs）；没走落点为空。客户端据此在那一组上闪一下。
   string part_group = 12;
   bool intercepted = 13; // 这一下是截击：打断了目标正在起手的那一式
+  bool punished = 14; // 这一下加重了：抓住了目标的收招，或接续加了剂量；命中档位已往上跳过一档
 }
 // 打得多重：按这一下掉的血占目标血量上限的比例分档，打死算最重一档。
 enum HitTier {

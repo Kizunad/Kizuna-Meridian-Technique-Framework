@@ -665,6 +665,11 @@ OTHER_ARM 取持武器的另一条解剖臂，左右主手和主副手组合都�
 缺少远程观察时远程式不入候选；各项观察只乘一次权重，不重复放入离散 CombatFact。
 `CombatAiHints` 字段 18–20 是目标正在施放、已倒地、披甲的权重（RATIO [0, 100]），对应离散事实
 `TARGET_CASTING/TARGET_DOWNED/TARGET_ARMORED`，由宿主观察后放进 `CombatContext`，各乘一次权重。
+`CombatContext` 第四项 `Optional<TechniqueExploits.TargetState> exploitTarget` 是对手此刻的接续状态，
+宿主用 `TechniqueExploitScope.read(对手)` 填，和结算读的是同一份；两参、三参构造器缺省为空。
+式里任一持物或拳脚打击写了 `exploit`、且 `TechniqueExploits.holds` 成立，评分再乘 `exploitReadyWeight`
+（缺省 2，(1, 10]，`config/meridian-technique-exploit-ai.toml` 的 `ready_weight`，暂定值）。
+类人生物、玩家自动出手（类人仓 `HumanoidPlayerTechniques` 与自动攻击仓 `SelectorReadout`）都这样填。
 `Situation.effectiveLegForceNewtons` 不变。
 
 持物打击可声明 `WeaponStrike.main_hand_damage_type_id=18` 与 `off_hand_damage_type_id=19`。
@@ -937,7 +942,9 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   2. 扣血套在 `during(target, source, judgement, hit)` 里；
   3. 真打中、没被盾挡住以后 `settle(target, judgement, casterScale)`。
      原版盾全挡住时受伤入口照样回真，所以要另看：扣血前 `shielded(target, source)`。
-- 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声专用的原版声音；加重让 `HitFeel.tier` 往上跳一档，最多到重。
+- 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声专用的原版声音；加重标 `HitFeel.punished=14`、
+  `HitFeel.tier` 往上跳一档（最多到重），同时在目标处响一声 `meridian_technique:settle.punish`（比普通命中闷一档）。
+  出手的玩家本人在打中处多看到一圈迸开的星点：截击是附魔星，加重是暴击星（跟命中粒子同一个开关，只给出手者看）。
   都不出文字。
 
 ## 站位（四类结算之三）
@@ -963,6 +970,13 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   几个宿主都报取最弱的，没人报按 1。
 - 宿主接口：兵器击由功法库自己走；拳脚由宿主在真打中以后调 `TechniqueShoveScope.settle(caster, target, shove, casterScale)`。
   `meters(...)` 和 `footing(target)` 只读，给测试和 AI 预判用。`TechniqueService.kicking(entityUuid)` 只读。
+- 看得出来（`TechniqueSettleFeel`，不出文字）：逼退、拉近、拉开真挪动了人，就在被挪的人脚下扬一小撮脚下方块的碎屑，
+  响一声这种站位自己的 `meridian_technique:settle.push`、`settle.pull`、`settle.retreat`；贴墙没挪动的不扬不响。
+  换位换成了，两人原来站的地方各起一圈烟，两地中间响一声 `settle.swap`。碎屑和烟附近的人都看得到，不归格斗特效开关管。
+  五个声音文件在公共音效池 `sounds/pool/settle/`，来源见 `sounds/CREDITS.md`，不和别的事件共用文件。
+  `TechniqueSettleFeel.listen(...)` 给测试听每一声。
+- 倒地的生物：`DOWN` 僵直期间起式被拦（僵直中），原版近战 `doHurtTarget` 打不出，移速乘 `movement_multiplier`。
+  倒地、踉跄的姿势由各宿主的动作做，功法库不出动作。
 
 ## 接续（四类结算之四）
 
@@ -988,10 +1002,12 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 - 结算次序（兵器击）：读接续 → 放盾 → 判盾 → 时机 → 剂量（乘加重和接续倍率）→ 落点（接续的优先）→ 扣血 →
   击退 → 真打中、没被盾挡住以后：时机硬直、站位（接续的优先）、原有状态、接续的额外状态和硬直。
 - 宿主接口 `TechniqueExploitScope`：兵器击由功法库自己走；拳脚由宿主照同样次序调
-  `active(target, written, exploit)`、`lowerShield`、`placement`、`doseMultiplier`、`shove`、`settle`。
+  `active(target, written, exploit)`、`lowerShield`、`placement`、`doseMultiplier`、`shove`、`settle`；
+  扣血套在 `during(target, source, active, hit)` 里（和时机的 `during` 各套一层），命中提示才知道这一下接续加了剂量。
   `read(target)` 只读，给测试和 AI 预判用。
-- 看得出来：接续只借已有的反馈，不另出文字。加重后掉的血多，`HitFeel.tier` 跨过档位线才往上跳；
-  状态、站位、硬直各有自己的粒子和声音；放盾只看得到盾放下。换落点只在部位闪光上看得出来。
+- 看得出来：接续只借已有的反馈，不另出文字。加了剂量的和时机加重一样标 `HitFeel.punished`、档位跳一档、
+  响 `settle.punish`；没加剂量的接续不算加重。状态、站位、硬直各有自己的粒子和声音；放盾只看得到盾放下。
+  换落点只在部位闪光上看得出来。
 
 ## 眩晕与岔气（落点的后果）
 

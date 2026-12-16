@@ -713,7 +713,7 @@ def twist_errors(form, book, where):
     return errors + twist_settle_errors(form, kind, twist.get("sub"), where)
 
 
-# 站位、时机写了就要有宿主真结算的东西（TWIST-WIRING 12-16：写了却不生效等于说明文字在骗人）。
+# 站位、时机、接续写了就要有宿主真结算的东西（TWIST-WIRING 12-16：写了却不生效等于说明文字在骗人）。
 # 每个细类认哪些写法：站位结算 shove、时机结算 timing；拉近、拉开也认施放者自己上步/撤步（lunge 方向），
 # 拳掌的逼退也认侧向击退（站位结算没有往侧面推的种类）。
 TWIST_SETTLES = {
@@ -724,6 +724,7 @@ TWIST_SETTLES = {
     ("站位", "换位"): "shove SHOVE_SWAP",
     ("时机", "截击"): "timing INTERCEPT",
     ("时机", "加重"): "timing PUNISH",
+    ("接续", None): "exploit（when 写目标身上要有的、再写多一层后果），或 shove SHOVE_TRIP（绊倒本身按腿伤分倒地、踉跄）",
 }
 
 
@@ -740,14 +741,16 @@ def twist_settled(form, kind, sub):
         ("站位", "换位"): shove == "SHOVE_SWAP",
         ("时机", "截击"): timing == "INTERCEPT",
         ("时机", "加重"): timing == "PUNISH",
+        ("接续", None): bool(form.exploit) or shove == "SHOVE_TRIP",
     }.get((kind, sub), True)
 
 
 def twist_settle_errors(form, kind, sub, where):
-    """站位、时机的 twist 没接结算就报错，点名该写什么。落点由 gen 照 twist 出 placement，不用另写。"""
+    """站位、时机、接续的 twist 没接结算就报错，点名该写什么。落点由 gen 照 twist 出 placement，不用另写。"""
     if twist_settled(form, kind, sub):
         return []
-    return [f"{where}：twist 写了{kind}·{sub}，却没有结算它的字段（要写 {TWIST_SETTLES[(kind, sub)]}）"]
+    name = f"{kind}·{sub}" if sub else kind
+    return [f"{where}：twist 写了{name}，却没有结算它的字段（要写 {TWIST_SETTLES[(kind, sub)]}）"]
 
 
 def is_leg(form, rules):
@@ -1759,6 +1762,18 @@ def settle_tests(book, form, clock, nums, hand, clocks):
                 {'true' if kind == "INTERCEPT" else 'false'}, {num(punish)});
     }}
 """)
+    if form.exploit:
+        # 接续：对手身上摆好 when 的第一条，对照那边不摆；核接续只在这边成立，加重、落点、绊倒再核后果。
+        exploit = form.exploit
+        dose = exploit.get("dose", 1)
+        group = (exploit.get("placement") or {}).get("main", "")
+        trip = "true" if (exploit.get("shove") or {}).get("kind") == "SHOVE_TRIP" else "false"
+        tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {name}SettlesExploit(GameTestHelper test) {{
+        exploit(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand},
+                "{exploit_condition(exploit['when'][0])}", {num(dose)}, "{group}", {trip});
+    }}
+""")
     placement = placement_of(form)
     if placement:
         group = placement["main"]
@@ -1770,10 +1785,17 @@ def settle_tests(book, form, clock, nums, hand, clocks):
     return tests
 
 
+def exploit_condition(when):
+    """接续用例摆条件用的一句：proto 的条件名，带状态的后面跟状态 ID 和路，空格隔开。"""
+    if isinstance(when, str):
+        return EXPLOIT_WHEN[when]
+    return " ".join(["EXPLOIT_HAS_STATUS", when["status"], *([when["route"]] if "route" in when else [])])
+
+
 def settle_helpers(book, spec):
-    """站位、时机、落点用例的夹具方法；书里没有这三类结算就不出，生成结果不变。"""
+    """站位、时机、落点、接续用例的夹具方法；书里没有这几类结算就不出，生成结果不变。"""
     forms = [f for v in book.volumes for f in v.forms]
-    if not any(f.shove or f.timing or placement_of(f) for f in forms):
+    if not any(f.shove or f.timing or placement_of(f) or f.exploit for f in forms):
         return ""
     weapon = spec.get("weapon", "IRON_SWORD")
     return f"""    /** 站位、时机用例的施放者：读完各卷、按需握兵器，站在石地上。 */
@@ -1936,15 +1958,20 @@ def settle_helpers(book, spec):
     private static final java.util.Set<UUID> LAME = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private static boolean listeningLame;
 
-    private static void trip(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
-                             InteractionHand hand) {{
-        // 绊倒：真出这一式，打中一个腿伤过门槛的人，他要倒地。站得稳的只踉跄（受击硬直），可伤害附属每一下都给
-        // 受击硬直，看踉跄分不出接没接；倒地只有绊倒给。牛没有功法身体，挂不上倒地，所以对手用人。
+    private static void listenLame() {{
+        // 名单里的人报腿伤，别人不报；只登记一次。
         if (!listeningLame) {{
             listeningLame = true;
             dev.kizuna.meridian.technique.fabric.world.TechniqueShoveScope.LEG_CAPABILITY.register(entity ->
                     LAME.contains(entity.getUUID()) ? java.util.OptionalDouble.of(LAME_LEGS) : java.util.OptionalDouble.empty());
         }}
+    }}
+
+    private static void trip(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                             InteractionHand hand) {{
+        // 绊倒：真出这一式，打中一个腿伤过门槛的人，他要倒地。站得稳的只踉跄（受击硬直），可伤害附属每一下都给
+        // 受击硬直，看踉跄分不出接没接；倒地只有绊倒给。牛没有功法身体，挂不上倒地，所以对手用人。
+        listenLame();
         var actor = StoryPlayer.join(test, UUID.randomUUID());
         var other = StoryPlayer.join(test, UUID.randomUUID());
         var player = fighter(test, actor, armed, hand);
@@ -2039,6 +2066,113 @@ def settle_helpers(book, spec):
                             "加重：收势里打中掉了 " + timed + "，平常一下 " + plain + "，没加重 " + id);
                 }}
                 test.succeed();
+            }}
+        }});
+    }}
+
+    /** 接续用例里臂伤了的人；名单外的不报，监听只登记一次。臂的能力比同腿伤，低于站位的「站不稳」门槛。 */
+    private static final java.util.Set<UUID> ARMLESS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static boolean listeningArms;
+    /** 接续用例里先给对手的硬直、倒地、盾冷却：够撑到这一下打到。 */
+    private static final long CONDITION_MILLIS = 4000;
+    private static final int CONDITION_TICKS = 80;
+
+    private static void listenArms() {{
+        // 名单里的人报臂伤，别人不报；只登记一次。
+        if (!listeningArms) {{
+            listeningArms = true;
+            dev.kizuna.meridian.technique.fabric.world.TechniqueExploitScope.ARM_CAPABILITY.register(entity ->
+                    ARMLESS.contains(entity.getUUID()) ? java.util.OptionalDouble.of(LAME_LEGS) : java.util.OptionalDouble.empty());
+        }}
+    }}
+
+    private static void condition(ServerPlayer target, String when) {{
+        // 把接续要的条件摆在对手身上：腿伤、臂伤由测试监听报；硬直、倒地直接给；破盾进盾的冷却；呼吸乱、眩晕、带状态直接挂。
+        var service = TechniqueFabric.service();
+        String[] parts = when.split(" ");
+        switch (parts[0]) {{
+            case "EXPLOIT_LEG_HURT" -> LAME.add(target.getUUID());
+            case "EXPLOIT_ARM_HURT" -> ARMLESS.add(target.getUUID());
+            case "EXPLOIT_STAGGERED" -> service.stagger(target.getUUID(),
+                    new dev.kizuna.meridian.technique.server.TechniqueService.Stagger(CONDITION_MILLIS, 0.5));
+            case "EXPLOIT_DOWNED" -> service.stagger(target.getUUID(),
+                    new dev.kizuna.meridian.technique.server.TechniqueService.Stagger(CONDITION_MILLIS, 0.5,
+                            dev.kizuna.meridian.technique.server.TechniqueService.StaggerKind.DOWN));
+            case "EXPLOIT_SHIELD_DOWN" -> target.getCooldowns().addCooldown(Items.SHIELD.getDefaultInstance(), CONDITION_TICKS);
+            case "EXPLOIT_WINDED" -> afflict(target, "meridian_technique:winded", "");
+            case "EXPLOIT_DAZED" -> afflict(target, "meridian_technique:dazed", "");
+            case "EXPLOIT_HAS_STATUS" -> afflict(target, parts[1], parts.length > 2 ? parts[2] : "");
+            default -> throw new IllegalArgumentException("不认得的接续条件 " + when);
+        }}
+    }}
+
+    private static void afflict(ServerPlayer target, String status, String route) {{
+        // 照命中挂状态的那条路挂上；带路的是缠身伤势，挂在那一路。
+        var builder = dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TargetStatus.newBuilder().setStatusId(status);
+        if (!route.isEmpty()) {{
+            builder.setRoute(dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryRoute.valueOf(route));
+        }}
+        dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions.apply(target, builder.build(), 1);
+    }}
+
+    private static void exploit(GameTestHelper test, String id, int hit, double distance, double facing, boolean armed,
+                                InteractionHand hand, String when, double dose, String group, boolean trip) {{
+        // 接续：两组人（对照组抬高，两组够不着），这边的对手身上先摆好 when 的条件，对照那边不摆；同一式各打一下。
+        // 接续要在这边成立、对照那边不成立；写了加重的这边掉血多出倍率的一半以上，写了落点的这边落在那一组，写了绊倒的这边倒地。
+        listenLame();
+        listenArms();
+        listenLandings();
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var other = StoryPlayer.join(test, UUID.randomUUID());
+        var watcher = StoryPlayer.join(test, UUID.randomUUID());
+        var idle = StoryPlayer.join(test, UUID.randomUUID());
+        var player = fighter(test, actor, armed, hand);
+        var target = fighter(test, other, false, InteractionHand.MAIN_HAND);
+        var calm = fighter(test, watcher, armed, hand);
+        var still = fighter(test, idle, false, InteractionHand.MAIN_HAND);
+        calm.teleportTo(calm.getX(), calm.getY() + CONTROL_RISE, calm.getZ());
+        floor(test, calm);
+        face(player, target, distance, facing);
+        face(calm, still, distance, facing);
+        condition(target, when);
+        if (trip) {{
+            // 绊倒只撂倒站不稳的人，和绊倒那条用例一样先让对手腿脚不稳。
+            LAME.add(target.getUUID());
+        }}
+        var held = java.util.concurrent.ConcurrentHashMap.<UUID>newKeySet();
+        var listening = dev.kizuna.meridian.technique.fabric.world.TechniqueExploitScope.listen(
+                (entity, written) -> held.add(entity.getUUID()));
+        float[] health = {{target.getHealth(), still.getHealth()}};
+        for (var caster : List.of(player, calm)) {{
+            var result = cast(caster, id);
+            test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+        }}
+        test.runAfterDelay(hit, () -> {{
+            try (actor; other; watcher; idle; listening) {{
+                TechniqueFabric.service().tick();
+                float exploited = health[0] - target.getHealth();
+                float plain = health[1] - still.getHealth();
+                test.assertTrue(exploited > 0, "这一下没打中对手，测不出接续 " + id);
+                test.assertTrue(plain > 0, "对照那一下没打中，比不出接续 " + id);
+                test.assertTrue(held.contains(target.getUUID()), "接续：对手身上有 " + when + "，这一下接续却没成立 " + id);
+                test.assertTrue(!held.contains(still.getUUID()), "接续：对照那边没有 " + when + " 也成立了 " + id);
+                if (dose > 1) {{
+                    test.assertTrue(exploited > plain * (1 + (dose - 1) / 2),
+                            "接续加重：这边掉了 " + exploited + "，对照 " + plain + "，没加重 " + id);
+                }}
+                if (!group.isEmpty()) {{
+                    String landed = LANDINGS.get(target.getUUID());
+                    test.assertTrue(group.equals(landed), "接续落点：落在 " + landed + "，接续写的是 " + group + " " + id);
+                }}
+                if (trip) {{
+                    test.assertTrue(TechniqueFabric.service().staggerRemainingMillis(target.getUUID(),
+                            dev.kizuna.meridian.technique.server.TechniqueService.StaggerKind.DOWN) > 0,
+                            "接续绊倒：对手没倒地 " + id);
+                }}
+                test.succeed();
+            }} finally {{
+                LAME.remove(target.getUUID());
+                ARMLESS.remove(target.getUUID());
             }}
         }});
     }}

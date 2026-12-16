@@ -107,6 +107,8 @@ known = [
   "meridian_technique:poison",          # 中毒：每秒 0.5 HP，10 秒，叠 5 层，解药解
   "meridian_technique:internal_injury", # 内伤：不按时消失，按部位分路（胸肺、腹中、经脉）、按劲分三档，静养一天一档
   "meridian_technique:slow_poison",     # 慢毒：不分路，三档，每十秒每档 0.25 HP，留最后一口气；解药解
+  "meridian_technique:dazed",           # 眩晕：出式慢两成、出手偏，3 秒，不叠（头挨重击也挂，见 Contracts「眩晕与岔气」）
+  "meridian_technique:winded",          # 岔气：打断吐纳，耐力、内息回一半，4 秒，不叠（躯干挨重击也挂）
 ]
 # 分路的缠身伤势（效果库第 1.5 项）：式卡 statuses 只有这些能写 route；不写就照打中的部位和这一式耗不耗真元定。
 # 点穴类的式写 INJURY_ROUTE_MERIDIAN。书级 backlash（残本代价）挂的也是这里的内伤。

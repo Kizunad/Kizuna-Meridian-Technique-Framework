@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import static dev.kizuna.meridian.technique.server.Fixtures.*;
@@ -46,6 +47,7 @@ public final class TechniqueLimbStrikeTest {
     private static final double ARMORED_WEIGHT = 5;
     private static final double NEGATIVE_WEIGHT = -1;
     private static final double TOLERANCE = 1e-9;
+    private static final double EXPLOIT_DOSE = 2;
 
     @Test
     public void limbStrikeKeepsLegFieldNumbersNamesAndTypes() {
@@ -278,6 +280,47 @@ public final class TechniqueLimbStrikeTest {
                 .build();
         TechniqueDefinition invalid = definition.toBuilder().setAiHints(aiHints(negative)).build();
         assertLoadFails(armCatalog(invalid, armBook()));
+    }
+
+    @Test
+    public void exploitReadyFormWeighsMoreOnlyWhenTheTargetFits() {
+        // 出拳写了「腿伤就加重」：对手腿伤时分数乘接续倍率；腿好、或宿主没给对手现状时和原来一样。
+        Exploit exploit = Exploit.newBuilder()
+                .addAny(ExploitCondition.newBuilder().setState(ExploitState.EXPLOIT_LEG_HURT))
+                .setDoseMultiplier(quantity(EXPLOIT_DOSE, Unit.RATIO))
+                .build();
+        TechniqueDefinition plainForm = armDefinition().toBuilder()
+                .setCategory(Category.ATTACK)
+                .setAiHints(aiHints(CombatAiHints.getDefaultInstance()))
+                .build();
+        TechniqueDefinition definition = plainForm.toBuilder()
+                .setEffects(0, plainForm.getEffects(0).toBuilder()
+                        .setLimbStrike(armStrike().toBuilder().setExploit(exploit)))
+                .build();
+        TechniqueRegistry registry = TechniqueRegistry.load(addons(), List.of(armCatalog(definition, armBook())));
+        TechniqueReference reference = TechniqueRegistry.reference(definition);
+        var availability = new TechniqueSelector.Availability(
+                Map.of(reference, TechniqueBinder.bind(body(Shape.TENDRIL), definition)), Set.of(reference), Map.of());
+        KnownTechnique known = progress(definition).getKnown(0);
+        var situation = new TechniqueSelector.Situation(0, 1, 1, 1, TechniqueSelector.TargetState.ENGAGED, 0);
+        var lame = new TechniqueExploits.TargetState(true /* legHurt */, false, false, false, false, false, false,
+                (status, route) -> false);
+        double unseen = TechniqueSelector.score(new TechniqueSelector.Context(registry, situation, availability), known);
+        double fit = TechniqueSelector.score(context(registry, situation, availability, Optional.of(lame)), known);
+        double unfit = TechniqueSelector.score(context(registry, situation, availability,
+                Optional.of(TechniqueExploits.TargetState.clear())), known);
+        assertTrue(unseen > 0);
+        assertEquals(unseen * TechniqueSelector.exploitReadyWeight(), fit, TOLERANCE);
+        assertEquals(unseen, unfit, TOLERANCE);
+        assertThrows(IllegalArgumentException.class, () -> TechniqueSelector.exploitReadyWeight(1));
+    }
+
+    private static TechniqueSelector.Context context(TechniqueRegistry registry, TechniqueSelector.Situation situation,
+                                                     TechniqueSelector.Availability availability,
+                                                     Optional<TechniqueExploits.TargetState> target) {
+        // 没有别的战斗事实，只带对手现状。
+        return new TechniqueSelector.Context(registry, situation, availability, new TechniqueSelector.CombatContext(
+                Set.of(), TechniqueState.empty(), Optional.empty(), target));
     }
 
     private static LimbStrikeIntent assertConverted(LegStrikeIntent intent) {

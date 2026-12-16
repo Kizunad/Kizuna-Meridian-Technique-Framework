@@ -46,6 +46,10 @@ public final class TechniqueHitFeelClient {
     private static final double UP_SPEED = 0.05;
     private static final double UP_JITTER = 0.2;
     private static final float SPECIAL_SOUND_VOLUME = 0.9f;
+    /** 截击、加重在打中处多绕的一圈：颗数、半径、往外飘多快。 */
+    private static final int MARK_COUNT = 10;
+    private static final double MARK_RADIUS = 0.35;
+    private static final double MARK_SPEED = 0.15;
     private static final int FLASH_COLOR = 0xFFFFFF;
     private static TechniqueFeelSettings settings;
 
@@ -112,6 +116,27 @@ public final class TechniqueHitFeelClient {
                     hit.getDirectionX() * forward - hit.getDirectionZ() * side,
                     UP_SPEED + random.nextDouble() * UP_JITTER,
                     hit.getDirectionZ() * forward + hit.getDirectionX() * side);
+        }
+        if (hit.getPunished()) {
+            mark(level, hit, ParticleTypes.CRIT);
+        }
+        if (hit.getIntercepted()) {
+            mark(level, hit, ParticleTypes.ENCHANTED_HIT);
+        }
+    }
+
+    private static void mark(ClientLevel level, HitFeel hit, ParticleOptions particle) {
+        // 截击、加重不出字：在打中处绕目标竖着转一圈往外迸，加重用暴击星，截击用附魔星，一眼分得开。
+        double sideX = -hit.getDirectionZ();
+        double sideZ = hit.getDirectionX();
+        for (int index = 0; index < MARK_COUNT; index++) {
+            double angle = 2 * Math.PI * index / MARK_COUNT;
+            double across = Math.cos(angle);
+            double up = Math.sin(angle);
+            level.addParticle(particle,
+                    hit.getX() + sideX * across * MARK_RADIUS, hit.getY() + up * MARK_RADIUS,
+                    hit.getZ() + sideZ * across * MARK_RADIUS,
+                    sideX * across * MARK_SPEED, up * MARK_SPEED, sideZ * across * MARK_SPEED);
         }
     }
 

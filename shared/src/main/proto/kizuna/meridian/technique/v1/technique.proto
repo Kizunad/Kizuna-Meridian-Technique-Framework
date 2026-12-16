@@ -550,6 +550,7 @@ message HitFeel {
   string part_group = 12;
   bool intercepted = 13; // 这一下是截击：打断了目标正在起手的那一式
   bool punished = 14; // 这一下加重了：抓住了目标的收招，或接续加了剂量；命中档位已往上跳过一档
+  bool parried = 15; // 瞬格：守式成架后不久就架住了这一下，来人挨了硬直；同时 blocked 为真
 }
 // 打得多重：按这一下掉的血占目标血量上限的比例分档，打死算最重一档。
 enum HitTier {
@@ -975,6 +976,15 @@ message Guard {
   repeated string damage_tags = 3; // namespace:path，不带 #，任一匹配；1–16 项，不重复
   optional int64 maximum_hold_millis = 5; // 成架后最迟收势的身体时间间隔
   GuardStamina stamina = 4; // 缺省沿用原守式，起手时随 guard 冻结
+  GuardReaction reaction = 6; // 架住来招以后对来人做的事；不写就只挡，和以前一样
+}
+// 守式架住一下以后的还手：由伤害附属在守式真挡住一下后调用功法库结算，通用举盾、举兵器挡不读。
+// 两项任写一项或都写，都按守的人这次施放的身体加成缩放；被推的一方按体型和站姿，同打击的逼退。
+message GuardReaction {
+  Shove shove = 1; // 架住就对来人做这一种站位结算；只许 SHOVE_PUSH、SHOVE_TRIP（挡在身前，拉不动也换不了位）
+  // 瞬格：成架后这么多毫秒以内架住的，给来人受击硬直。(0, 2000]，和 stagger_millis 同写同不写。
+  int64 parry_window_millis = 2;
+  int64 stagger_millis = 3; // (0, 5000]；瞬格给来人的受击硬直基准毫秒
 }
 message GuardStamina {
   double joules_per_second = 1;

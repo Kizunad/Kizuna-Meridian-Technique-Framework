@@ -8,7 +8,6 @@ import dev.kizuna.meridian.technique.server.TechniqueTimings;
 import dev.kizuna.meridian.technique.server.TechniqueTimings.CastWindow;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -21,8 +20,6 @@ import net.minecraft.world.entity.LivingEntity;
  */
 public final class TechniqueTimingScope {
     private static final double UNCHANGED = 1;
-    private static final float INTERCEPT_VOLUME = 0.8f;
-    private static final float INTERCEPT_PITCH = 1.1f;
     private record Landing(LivingEntity target, DamageSource source, Judgement judgement) { }
     private static final ScopedValue<Landing> LANDING = ScopedValue.newInstance();
     private static TechniqueTimingSettings settings = TechniqueTimingSettings.DEFAULT;
@@ -102,8 +99,7 @@ public final class TechniqueTimingScope {
         TechniqueService service = TechniqueFabric.service();
         if (judgement.intercepted()) {
             service.interceptCast(uuid, judgement.window().castId());
-            target.level().playSound(null /* except */, target.getX(), target.getY(), target.getZ(),
-                    SoundEvents.GOAT_RAM_IMPACT, target.getSoundSource(), INTERCEPT_VOLUME, INTERCEPT_PITCH);
+            TechniqueSettleFeel.intercepted(target);
         }
         long millis = settings.scale().millis(judgement.staggerMillis(), casterScale,
                 judgement.window().capability());

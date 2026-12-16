@@ -69,6 +69,11 @@ public final class TechniqueHitFeelClient {
         ClientPlayNetworking.registerGlobalReceiver(TechniqueHitFeel.CHANNEL.type(), (payload, context) -> {
             try {
                 HitFeel hit = HitFeel.parseFrom(payload.bytes());
+                if (hit.getParried()) {
+                    // 瞬格那条只补一个标记：普通「架住」的手感伤害附属已经另发过一条，这里不再抖一次镜头。
+                    parried(hit);
+                    return;
+                }
                 if (settings != null) {
                     TechniqueImpactFeel.hit(hit, settings);
                 }
@@ -125,8 +130,18 @@ public final class TechniqueHitFeelClient {
         }
     }
 
+    private static void parried(HitFeel hit) {
+        // 瞬格：在架住处转一圈烟花白星，和截击的附魔星、加重的暴击星分得开；同打中粒子一个开关。
+        // 这一下的「出招的人」是架住的那个（消息里的目标），格斗特效给他本人看。
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level != null && settings != null && settings.hitParticles()
+                && FightVfxClient.shows(hit.getTargetEntityId())) {
+            mark(level, hit, ParticleTypes.FIREWORK);
+        }
+    }
+
     private static void mark(ClientLevel level, HitFeel hit, ParticleOptions particle) {
-        // 截击、加重不出字：在打中处绕目标竖着转一圈往外迸，加重用暴击星，截击用附魔星，一眼分得开。
+        // 截击、加重、瞬格不出字：在打中处绕目标竖着转一圈往外迸，加重暴击星、截击附魔星、瞬格烟花白星，一眼分得开。
         double sideX = -hit.getDirectionZ();
         double sideZ = hit.getDirectionX();
         for (int index = 0; index < MARK_COUNT; index++) {

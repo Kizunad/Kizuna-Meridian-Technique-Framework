@@ -26,6 +26,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDazeWinding;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusParticles;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueGuardReactions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTissueEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
@@ -256,6 +257,8 @@ public final class TechniqueFabric implements ModInitializer {
             }
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> TechniqueLingering.flush());
+        // 守式还手：伤害附属在挡住时记下，刻末统一结算。
+        ServerTickEvents.END_SERVER_TICK.register(server -> TechniqueGuardReactions.flush());
     }
 
     private static InteractionResult immobilizedAttack(Player player) {

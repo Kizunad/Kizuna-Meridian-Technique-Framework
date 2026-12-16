@@ -70,6 +70,7 @@ final class TechniqueDefinitions {
         TechniqueTimings.validateScaling(definition);
         TechniqueShoves.validateScaling(definition);
         TechniqueExploits.validateScaling(definition);
+        TechniqueSustained.validateScaling(definition);
         TechniqueProjectiles.validateConvergence(definition);
         TechniqueCombatEffects.validateSequence(definition);
         TechniqueCombatEffects.validateLegSequence(definition);

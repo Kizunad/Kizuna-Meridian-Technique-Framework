@@ -18,7 +18,8 @@ import java.util.function.BiConsumer;
 /**
  * 站位和加重结算了以后，在世界里留一点看得见、听得见的痕迹：
  * 逼退、拉近、拉开在挪动的人脚下扬一小撮土、响一声；换位在两人原来站的地方各起一圈烟、响一声；
- * 加重在挨打的人身上响一声比普通命中闷一档的重击。
+ * 加重在挨打的人身上响一声比普通命中闷一档的重击；截击在挨截的人身上响一声短促的磕碰；
+ * 瞬格（守式在成架后很短的窗口里架住）在架住的人身前响一声清亮的兵刃相格，再起一小圈火星。
  *
  * <p>土和烟是人脚下真扬起来的东西，附近的人都看得到，不算只给出招者看的格斗特效（{@link FightVfx}）。
  * 声音各有自己的事件（meridian_technique:settle.*），文件在公共音效池 settle 一组，不借别的事件的声音。</p>
@@ -34,6 +35,12 @@ public final class TechniqueSettleFeel {
     private static final double RING_RADIUS = 0.55;
     private static final double RING_HEIGHT = 0.1;
     private static final double RING_SPEED = 0.02;
+    /** 瞬格的火星：几颗、往四周散多远、离地多高（约在胸口）。 */
+    private static final int SPARK_COUNT = 12;
+    private static final double SPARK_SPREAD = 0.2;
+    private static final double SPARK_HEIGHT = 1.2;
+    private static final double SPARK_REACH = 0.5;
+    private static final double SPARK_SPEED = 0.15;
     private static final float VOLUME = 0.8f;
     private static final float PUNISH_VOLUME = 1;
     private static final float PITCH = 1;
@@ -53,7 +60,7 @@ public final class TechniqueSettleFeel {
         // 只把已经结算的事放进世界，不保存状态。
     }
 
-    /** 听每一声结算音：事件名（push、pull、retreat、swap、punish）和响的位置；关掉返回值就不再听。给测试用。 */
+    /** 听每一声结算音：事件名（push、pull、retreat、swap、punish、intercept、parry）和响的位置；关掉返回值就不再听。给测试用。 */
     public static Listening listen(BiConsumer<String, Vec3> listener) {
         LISTENERS.add(listener);
         return () -> LISTENERS.remove(listener);
@@ -88,6 +95,28 @@ public final class TechniqueSettleFeel {
         if (target.level() instanceof ServerLevel level) {
             play(level, attacker, target.position(), "punish", PUNISH_VOLUME);
         }
+    }
+
+    /** 截击断掉了对方那一式：挨截的人身上响一声短促的磕碰。结算处拿不到出手的人，声音类别跟挨截的人。 */
+    public static void intercepted(LivingEntity target) {
+        // 只在服务端世界里响；客户端那边由命中提示标截击。
+        if (target.level() instanceof ServerLevel level) {
+            play(level, target, target.position(), "intercept", VOLUME);
+        }
+    }
+
+    /** 瞬格成了：架住的人朝来人那一面起一小圈火星、响一声兵刃相格。附近的人都看得见、听得见。 */
+    public static void parried(LivingEntity guarder, LivingEntity attacker) {
+        // 火星落在守方身前、朝来人那一面的胸口高处；两人重叠时就落在守方身上。
+        if (!(guarder.level() instanceof ServerLevel level)) {
+            return;
+        }
+        Vec3 toward = attacker.position().subtract(guarder.position()).multiply(1, 0, 1);
+        Vec3 front = toward.lengthSqr() == 0 ? Vec3.ZERO : toward.normalize().scale(SPARK_REACH);
+        Vec3 at = guarder.position().add(front).add(0, SPARK_HEIGHT, 0);
+        level.sendParticles(ParticleTypes.ELECTRIC_SPARK, at.x, at.y, at.z, SPARK_COUNT,
+                SPARK_SPREAD, SPARK_SPREAD, SPARK_SPREAD, SPARK_SPEED);
+        play(level, guarder, at, "parry", PUNISH_VOLUME);
     }
 
     private static void dust(ServerLevel level, LivingEntity moved) {

@@ -305,7 +305,8 @@ public final class TechniqueLimbStrikeTest {
         var situation = new TechniqueSelector.Situation(0, 1, 1, 1, TechniqueSelector.TargetState.ENGAGED, 0);
         var lame = new TechniqueExploits.TargetState(true /* legHurt */, false, false, false, false, false, false,
                 (status, route) -> false);
-        double unseen = TechniqueSelector.score(new TechniqueSelector.Context(registry, situation, availability), known);
+        var context = new TechniqueSelector.Context(registry, situation, availability);
+        double unseen = TechniqueSelector.score(context, known);
         double fit = TechniqueSelector.score(context(registry, situation, availability, Optional.of(lame)), known);
         double unfit = TechniqueSelector.score(context(registry, situation, availability,
                 Optional.of(TechniqueExploits.TargetState.clear())), known);

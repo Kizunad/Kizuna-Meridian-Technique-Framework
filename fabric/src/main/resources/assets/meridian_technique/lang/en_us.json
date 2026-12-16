@@ -55,6 +55,8 @@
   "subtitles.meridian_technique.settle.retreat": "Steps back",
   "subtitles.meridian_technique.settle.swap": "Places swapped",
   "subtitles.meridian_technique.settle.punish": "Punishing blow",
+  "subtitles.meridian_technique.settle.intercept": "Strike cut short",
+  "subtitles.meridian_technique.settle.parry": "Timed parry",
   "text.meridian_technique.detail.cost_cooldown": "Qi: %s  Cooldown: %ss",
   "text.meridian_technique.detail.cast_sustained": "Cast: wind-up %ss, sustained while held, recovery %ss after release",
   "text.meridian_technique.detail.handling": "Held: %s  Move: %sx  Dash: %s",

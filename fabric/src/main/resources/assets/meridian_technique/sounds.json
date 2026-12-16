@@ -134,5 +134,17 @@
     "sounds": [
       "meridian_technique:pool/settle/punish"
     ]
+  },
+  "settle.intercept": {
+    "subtitle": "subtitles.meridian_technique.settle.intercept",
+    "sounds": [
+      "meridian_technique:pool/settle/intercept"
+    ]
+  },
+  "settle.parry": {
+    "subtitle": "subtitles.meridian_technique.settle.parry",
+    "sounds": [
+      "meridian_technique:pool/settle/parry"
+    ]
   }
 }

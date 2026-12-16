@@ -29,6 +29,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -235,10 +236,13 @@ public final class TechniqueShoveGameTest {
         BlockPos behind = BlockPos.containing(pair.target().position()).south();
         context.getLevel().setBlockAndUpdate(behind, Blocks.STONE.defaultBlockState());
         context.getLevel().setBlockAndUpdate(behind.above(), Blocks.STONE.defaultBlockState());
+        // 按碰撞箱的实际南沿贴墙，不按 getBbWidth 推算：两者对不上时目标会离墙多出一截、真被推动。
         Vec3 at = pair.target().position();
-        pair.target().snapTo(at.x, at.y, behind.getZ() - pair.target().getBbWidth() / 2 - FLUSH_GAP, 0, 0);
+        double gap = behind.getZ() - FLUSH_GAP - pair.target().getBoundingBox().maxZ;
+        pair.target().snapTo(at.x, at.y, at.z + gap, 0, 0);
+        AABB box = pair.target().getBoundingBox();
         List<Cue> heard = heard(() -> TechniqueShoveScope.settle(pair.caster(), pair.target(), push(), WEAK));
-        context.assertTrue(heard.isEmpty(), "贴墙没推动也出了声：" + heard);
+        context.assertTrue(heard.isEmpty(), "贴墙没推动也出了声：" + heard + "，碰撞箱 " + box + "，墙面 z=" + behind.getZ());
         finish(context, pair);
     }
 

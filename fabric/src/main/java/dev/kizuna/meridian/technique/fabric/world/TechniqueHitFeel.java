@@ -120,13 +120,23 @@ public final class TechniqueHitFeel {
             TechniqueSettleFeel.punished(attacker, target);
         }
         send(target, attacker, new Look(hint, shown, blocked, blockedSource, group, judgement.intercepted(),
-                punished));
+                punished, false /* parried */));
     }
 
     private static void send(LivingEntity attacker, LivingEntity target, FeelHint feel) {
         send(target, attacker, new Look(feel, HitTier.BREAK, false,
                 BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED, "", false /* intercepted */,
-                false /* punished */));
+                false /* punished */, false /* parried */));
+    }
+
+    /** 守式瞬格成了：报成一下被守式架住、标上瞬格，架住的人和来人都收得到，好和普通架住分开。 */
+    public static void parried(LivingEntity guarder, LivingEntity attacker) {
+        // 自己打自己不报；挡住提示走守式那一路，另标瞬格，不算截击也不算加重。
+        if (guarder == attacker) {
+            return;
+        }
+        send(guarder, attacker, new Look(FeelHint.getDefaultInstance(), HitTier.LIGHT, true, BlockedAttackSource.GUARD,
+                "", false /* intercepted */, false /* punished */, true /* parried */));
     }
 
     static HitTier heavier(HitTier tier) {
@@ -138,9 +148,9 @@ public final class TechniqueHitFeel {
         };
     }
 
-    /** 一条提示里除坐标外的内容；部位组为空表示没走落点，intercepted 表示截击，punished 表示加重。 */
+    /** 一条提示里除坐标外的内容；部位组为空表示没走落点，intercepted 表示截击，punished 表示加重，parried 表示瞬格。 */
     private record Look(FeelHint feel, HitTier tier, boolean blocked, BlockedAttackSource blockedSource,
-                        String group, boolean intercepted, boolean punished) { }
+                        String group, boolean intercepted, boolean punished, boolean parried) { }
 
     private static void send(LivingEntity target, LivingEntity attacker, Look look) {
         // 组好消息发给看得见两边的人；坐标全由服务端实体算出。
@@ -167,6 +177,7 @@ public final class TechniqueHitFeel {
                 .setPartGroup(look.group())
                 .setIntercepted(look.intercepted())
                 .setPunished(look.punished())
+                .setParried(look.parried())
                 .build();
         for (ServerPlayer player : recipients(target, attacker)) {
             ServerPlayNetworking.send(player, CHANNEL.payload(message.toByteArray()));

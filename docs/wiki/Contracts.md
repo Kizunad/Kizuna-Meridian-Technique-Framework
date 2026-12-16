@@ -38,7 +38,8 @@
 知识清单、显式学习与起式共用当前身体的判定。旧学习记录也不能使尚未解锁的式出现。
 同模板未解锁时显式学习抛出 `InnateLockedException`，起式返回 `NOT_KNOWN`。伤势和余额只参加施放校验。
 
-`GuardState` 是 Java record，字段为 `bodyId/castId/technique/guard`，不属于 proto、不上线、不存档。
+`GuardState` 是 Java record，字段为 `bodyId/castId/technique/guard/bodyScale/heldMillis`，不属于 proto、不上线、不存档。
+四参构造留给旧调用：身体加成按 1、架了多久未知（`HELD_UNKNOWN`），瞬格永不成立。
 旧存档没有 `sustained`，旧状态消息没有 `end_times_unknown`，两者均保持有限式语义。
 新内容启用前客户端须支持未知边界；持续说明暂留 `technique.meridian_technique.sustained_details` 文案占位。
 
@@ -942,8 +943,8 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   2. 扣血套在 `during(target, source, judgement, hit)` 里；
   3. 真打中、没被盾挡住以后 `settle(target, judgement, casterScale)`。
      原版盾全挡住时受伤入口照样回真，所以要另看：扣血前 `shielded(target, source)`。
-- 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声专用的原版声音；加重标 `HitFeel.punished=14`、
-  `HitFeel.tier` 往上跳一档（最多到重），同时在目标处响一声 `meridian_technique:settle.punish`（比普通命中闷一档）。
+- 看得出来：`HitFeel.intercepted=13` 标出截击，同时在目标处响一声 `meridian_technique:settle.intercept`（短促的磕碰）；
+  加重标 `HitFeel.punished=14`、`HitFeel.tier` 往上跳一档（最多到重），同时在目标处响一声 `meridian_technique:settle.punish`（比普通命中闷一档）。
   出手的玩家本人在打中处多看到一圈迸开的星点：截击是附魔星，加重是暴击星（跟命中粒子同一个开关，只给出手者看）。
   都不出文字。
 
@@ -1008,6 +1009,28 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 - 看得出来：接续只借已有的反馈，不另出文字。加了剂量的和时机加重一样标 `HitFeel.punished`、档位跳一档、
   响 `settle.punish`；没加剂量的接续不算加重。状态、站位、硬直各有自己的粒子和声音；放盾只看得到盾放下。
   换落点只在部位闪光上看得出来。
+
+## 守式还手（架住推开、瞬格）
+
+- 目录：`Guard.reaction`（6 号），消息 `GuardReaction{shove, parry_window_millis, stagger_millis}`。纯加字段：
+  不写就是原样的守式，旧书、旧存档、没跟着改的下游不受影响。写了至少要有一项：
+  - `shove`：架住以后把来人推开，只能 `SHOVE_PUSH`（写距离）或 `SHOVE_TRIP`（写倒地毫秒），规矩同站位。
+  - `parry_window_millis`（(0, 2000]）和 `stagger_millis`（(0, 5000]）一起写：成架以后这么久之内架住就是瞬格，
+    来人吃 `HIT` 硬直。两项缺一项拒绝。
+  - 写了还手的守式必须声明 `body_scaling`。
+- 只有功法守式的结算会读：伤害附属的 `TechniqueGuardDefense` 在这一下提交完以后调
+  `TechniqueGuardReactions.blocked(guarder, source, state)`。原版举盾、举兵器挡不走这条路，不读这个字段。
+- 只还近战：伤害的直接来源就是出手的活物、不是守方自己才算；箭、法术、环境伤害照常只挡不还。
+- 伤害提交里不许再进功法活动，所以 `blocked` 只排队，服务端每刻末尾 `flush()` 统一结算；
+  守方或来人已死、不在同一个世界就跳过。
+- 架了多久从起手结束那一刻算（`GuardState.heldMillis`），不超过窗口就算瞬格。
+- 结算次序：先判瞬格（硬直 = 基准 × 守方身体加成，上下限和移动倍率同时机），再推开。
+  推开走站位同一个公式：守方身体加成 × 体型比 × 来人站姿；重的、下盘稳的推得近。
+- 看得出来：瞬格成了，守方朝来人方向胸口高处迸一圈电火花，响 `meridian_technique:settle.parry`（自己的声音文件，
+  在公共音效池），守方客户端的命中提示标 `HitFeel.parried=15`（只给守方自己看的标记，不晃镜头）。
+  普通架住仍是原来的挡住提示。推开照站位响 `settle.push`、扬碎屑。
+- 生物选式不为瞬格加权重：会瞬格的守式和别的守式一样按原有分数挑。
+- 测试口：`TechniqueGuardReactions.listen(...)` 听每一次结算（守方、来人、推了没有、瞬格没有）。
 
 ## 眩晕与岔气（落点的后果）
 

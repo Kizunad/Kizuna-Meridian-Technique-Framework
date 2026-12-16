@@ -20,7 +20,8 @@ public final class TechniqueSoundAssetsTest {
     private static final String SOUNDS = "/assets/meridian_technique/sounds.json";
     private static final String NAMESPACE = "meridian_technique:";
     private static final List<String> LANGS = List.of("zh_cn", "en_us");
-    private static final List<String> SETTLE = List.of("push", "pull", "retreat", "swap", "punish");
+    private static final List<String> SETTLE =
+            List.of("push", "pull", "retreat", "swap", "punish", "intercept", "parry");
 
     @Test
     public void everyEventHasSubtitlesAndItsOwnExistingFiles() throws IOException {
@@ -50,7 +51,7 @@ public final class TechniqueSoundAssetsTest {
 
     @Test
     public void everySettleCueIsRegisteredWithOneFileOfItsOwn() throws IOException {
-        // 站位和加重的五声都登记了，每个事件正好一个文件，在 settle 池里、和事件同名。
+        // 站位、加重、截击、瞬格的七声都登记了，每个事件正好一个文件，在 settle 池里、和事件同名。
         JsonObject sounds = json(SOUNDS);
         for (String cue : SETTLE) {
             JsonObject body = sounds.getAsJsonObject("settle." + cue);

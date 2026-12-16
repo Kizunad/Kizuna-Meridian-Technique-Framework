@@ -55,6 +55,8 @@
   "subtitles.meridian_technique.settle.retreat": "后撤步",
   "subtitles.meridian_technique.settle.swap": "错身换位",
   "subtitles.meridian_technique.settle.punish": "重击加重",
+  "subtitles.meridian_technique.settle.intercept": "来招被截",
+  "subtitles.meridian_technique.settle.parry": "瞬格架住",
   "text.meridian_technique.detail.cost_cooldown": "真元：%s　冷却：%s 秒",
   "text.meridian_technique.detail.cast_sustained": "施放：起手 %s 秒，按住多久持续多久，松手后收势 %s 秒",
   "text.meridian_technique.detail.handling": "手持：%s　移动：%s 倍　冲刺：%s",

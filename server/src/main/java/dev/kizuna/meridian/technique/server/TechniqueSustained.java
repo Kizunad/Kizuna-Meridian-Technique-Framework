@@ -10,6 +10,9 @@ import java.util.HashSet;
 final class TechniqueSustained {
     private static final int MAX_TAGS = 16;
     private static final double FULL_ANGLE = 360;
+    /** 瞬格窗口和给来人硬直的上限（毫秒）。 */
+    private static final long MAX_PARRY_WINDOW_MILLIS = 2000;
+    private static final long MAX_PARRY_STAGGER_MILLIS = 5000;
 
     private TechniqueSustained() {
         // 纯规则不持有宿主会话。
@@ -119,6 +122,38 @@ final class TechniqueSustained {
             if (!tags.add(tag)) {
                 throw TechniqueErrors.invalid("guard.damage_tags", "伤害标签重复");
             }
+        }
+        if (guard.hasReaction()) {
+            validateReaction(guard.getReaction());
+        }
+    }
+
+    private static void validateReaction(GuardReaction reaction) {
+        // 至少写一项；站位只许逼退、绊倒（来人在身前，拉不动也换不了位）；瞬格窗口和硬直同写同不写。
+        boolean parry = reaction.getParryWindowMillis() != 0 || reaction.getStaggerMillis() != 0;
+        if (!reaction.hasShove() && !parry) {
+            throw TechniqueErrors.invalid("guard.reaction", "守式还手至少写站位或瞬格");
+        }
+        if (reaction.hasShove()) {
+            TechniqueShoves.validate(reaction.getShove(), "guard.reaction.shove");
+            ShoveKind kind = reaction.getShove().getKind();
+            if (kind != ShoveKind.SHOVE_PUSH && kind != ShoveKind.SHOVE_TRIP) {
+                throw TechniqueErrors.invalid("guard.reaction.shove.kind", "守式还手的站位只许逼退或绊倒");
+            }
+        }
+        if (parry && (reaction.getParryWindowMillis() <= 0 || reaction.getParryWindowMillis() > MAX_PARRY_WINDOW_MILLIS
+                || reaction.getStaggerMillis() <= 0 || reaction.getStaggerMillis() > MAX_PARRY_STAGGER_MILLIS)) {
+            throw TechniqueErrors.invalid("guard.reaction", "瞬格窗口要在 (0, " + MAX_PARRY_WINDOW_MILLIS
+                    + "]、硬直要在 (0, " + MAX_PARRY_STAGGER_MILLIS + "] 毫秒，两项同写");
+        }
+    }
+
+    static void validateScaling(TechniqueDefinition definition) {
+        // 守式还手按守的人身体缩放，式上没声明拿哪块肌肉算，就等于写死，拒绝。
+        boolean reacts = definition.getEffectsList().stream()
+                .anyMatch(effect -> effect.hasGuard() && effect.getGuard().hasReaction());
+        if (reacts && !definition.hasBodyScaling()) {
+            throw TechniqueErrors.invalid("body_scaling", "守式写了还手必须声明身体加成");
         }
     }
 

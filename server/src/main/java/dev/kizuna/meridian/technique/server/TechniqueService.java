@@ -146,8 +146,11 @@ public final class TechniqueService {
                 return Optional.empty();
             }
             CastRequest request = active.getRequest();
+            // 守式还手按起手冻结的身体加成缩放，瞬格看成架（发力段开头）到现在过了多久。
+            double scale = active.hasBodyScale() ? active.getBodyScale() : TechniqueConditions.IDENTITY;
             return Optional.of(new GuardState(body.id().value(), request.getCastId(),
-                    request.getTechnique(), active.getSustained().getGuard()));
+                    request.getTechnique(), active.getSustained().getGuard(), scale,
+                    now - active.getWarmupEndMillis()));
         } catch (TechniqueErrors.HostRejected rejected) {
             return Optional.empty();
         }

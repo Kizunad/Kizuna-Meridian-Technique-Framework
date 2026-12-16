@@ -740,5 +740,27 @@
   "license": "CC0",
   "link": "https://kenney.nl/assets/impact-sounds",
   "edit": "叠混（各取 0s 起 0.6s、0s 起 0.6s），aresample=44100,asetrate=44100*0.82,aresample=44100,lowpass=f=3000"
+ },
+ {
+  "pool": "settle",
+  "name": "intercept",
+  "file": "settle/intercept.ogg",
+  "source": "impact-sounds/Audio/impactMetal_light_002.ogg + impact-sounds/Audio/impactPunch_medium_002.ogg",
+  "pack": "Kenney Impact Sounds",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/impact-sounds",
+  "edit": "叠混（各取 0s 起 0.25s、0s 起 0.3s），aresample=44100,asetrate=44100*1.1,aresample=44100,highpass=f=300"
+ },
+ {
+  "pool": "settle",
+  "name": "parry",
+  "file": "settle/parry.ogg",
+  "source": "impact-sounds/Audio/impactMetal_heavy_002.ogg + impact-sounds/Audio/impactPlate_light_001.ogg",
+  "pack": "Kenney Impact Sounds",
+  "author": "Kenney",
+  "license": "CC0",
+  "link": "https://kenney.nl/assets/impact-sounds",
+  "edit": "叠混（各取 0s 起 0.5s、0s 起 0.45s），aresample=44100,asetrate=44100*1.2,aresample=44100,highpass=f=500"
  }
 ]

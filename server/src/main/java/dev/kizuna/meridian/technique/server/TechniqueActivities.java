@@ -456,6 +456,50 @@ final class TechniqueActivities {
         }
     }
 
+    static Optional<BodyActivity> segmentPayment(BodySnapshot body, TechniqueDefinition definition,
+                                                 ChainSegment segment, int paidSegments,
+                                                 TechniqueAddonCostPayers payers) {
+        // 段费与起手费同一套分摊和附属倍率，绑定沿用起手时的经脉。属性真元先连同段费一起试（属性在前，
+        // 免得任意属性的段费先吃掉该属性的真元），付不起再只付段费；段费也付不起返回空，什么都不写。
+        ActiveCast paid = TechniqueState.read(body).getActiveCast().toBuilder()
+                .setPaidSegments(paidSegments)
+                .build();
+        if (segment.getInfusionQiCount() > 0) {
+            var both = new ArrayList<>(segment.getInfusionQiList());
+            both.addAll(segment.getQiList());
+            ActiveCast infused = paid.toBuilder().addInfusedSegments(paidSegments).build();
+            Optional<BodyActivity> withInfusion = charge(body, definition, both, infused, payers);
+            if (withInfusion.isPresent()) {
+                return withInfusion;
+            }
+        }
+        return charge(body, definition, segment.getQiList(), paid, payers);
+    }
+
+    private static Optional<BodyActivity> charge(BodySnapshot body, TechniqueDefinition definition, List<QiCost> qi,
+                                                 ActiveCast updated, TechniqueAddonCostPayers payers) {
+        // 按给定的真元费扣款，并把更新后的施放写进进度；付不起返回空。
+        TechniqueProgress progress = TechniqueState.read(body);
+        Map<String, BoundSlot> slots = updated.getBinding().getSlotsList().stream()
+                .collect(Collectors.toMap(BoundSlot::getSlotId, Function.identity()));
+        TechniqueCost cost = TechniqueCost.newBuilder().addAllQi(qi).build();
+        TechniqueDefinition priced = definition.toBuilder().setCost(cost).build();
+        Any payload = TechniqueState.pack(progress.toBuilder().setActiveCast(updated).build());
+        try {
+            Accounts accounts = accounts(body, priced, slots, payers);
+            BodyActivity activity = BodyActivity.newBuilder()
+                    .addAllAccounts(accounts.changes())
+                    .setReleasedQi(BodyProtobuf.toInventory(accounts.released()))
+                    .putProgress(TechniqueState.KEY, payload)
+                    .build();
+            BodyActivityExecution.apply(body, activity, TechniqueHost.CALLER_ID);
+            return Optional.of(activity);
+        } catch (TechniqueErrors.Rejected | MeridianErrors.CapabilityRejected
+                 | MeridianErrors.IntakeRejected | MeridianErrors.TransportRejected rejected) {
+            return Optional.empty();
+        }
+    }
+
     private static Accounts accounts(BodySnapshot body, TechniqueDefinition definition, Map<String, BoundSlot> slots,
                                      TechniqueAddonCostPayers payers) {
         // 器官缓存与经脉内腔可有相同局部 ID，同种账户的多笔费用只提交一次余额替换。

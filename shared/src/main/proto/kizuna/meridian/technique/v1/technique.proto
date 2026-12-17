@@ -1197,6 +1197,19 @@ message TechniqueDefinition {
   HeldItemRules held_item_rules = 26; // 单式完整覆盖书级规则
   bool learn_requires_open_meridians = 27; // 学习提交须达到本式境界并满足声明的已开经脉槽
   BodyScaling body_scaling = 28; // 身体加成；缺省不缩放
+  // 整套连招（真炁功法）的后续各段；第一段就是本式原有的起手与 cost。缺省为普通单式。
+  repeated ChainSegment segments = 29;
+}
+// 一套连招里起手之后的一段：到段起点另扣本段真元，付不起整套在此断开；段起势里可被僵直打断。
+// 打击、声音、冲量等仍写在 effects 里，按 at_millis 落在哪段就归哪段；断开后其后的效果都不发。
+message ChainSegment {
+  int64 start_millis = 1; // 相对起手的段起点；晚于起手结束，早于收势结束，各段严格递增
+  int64 strike_millis = 2; // 本段第一击的时刻，[start_millis, 收势结束]；[start, strike) 为本段起势
+  repeated QiCost qi = 3; // 本段真元费，规则同 cost.qi，经脉槽须是本式已声明的槽；可以为空
+  bool interruptible_by_damage = 4; // 本段起势中受僵直，整套断开
+  // 本段的属性真元：段起点先试着与 qi 一并扣，付得起本段里的附行才生效；付不起只扣 qi，本段照出、不附行。
+  // 每条须按属性扣（不能任意属性），属性与本式附行一致；填了它，本式唯一的附行须落在本段里（段起点到下一段起点）。
+  repeated QiCost infusion_qi = 5;
 }
 
 enum TechniqueFailure {
@@ -1422,6 +1435,8 @@ message ActiveCast {
   // 开放练级的式起手时锁定的等级倍率与本次已裁定的有效使用；缺省（旧档、不开放练级的式）按一级、未用。
   CastPractice practice = 34;
   optional double body_scale = 35; // 起手冻结的身体加成系数；缺省为 1
+  int32 paid_segments = 36; // 已扣费的后续段数（segments 的前缀长度），随身体保存，回执丢失后可恢复
+  repeated int32 infused_segments = 37; // 付过属性真元的段号（从 1 起，同 paid_segments 计数），严格递增
 }
 // 一次施放的练招记录：倍率在起手锁定，经验在收势时入账；一个施放号至多入账一次，多段、多目标合计一次。
 message CastPractice {

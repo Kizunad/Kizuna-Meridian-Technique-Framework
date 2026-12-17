@@ -47,6 +47,10 @@ final class TechniqueScheduledInfusions {
         if (scheduled.isEmpty() || progress.getActiveInfusion().getCastId().equals(castId)) {
             return body;
         }
+        if (TechniqueChainSegments.withholdsInfusion(definition, active, scheduled.get().effect().getAtMillis())) {
+            // 连招段的属性真元没付上：这一段照出，只是不附行。
+            return body;
+        }
         long startedMillis = scheduled.get().scheduledMillis();
         if (startedMillis > boundaryMillis) {
             return body;

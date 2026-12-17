@@ -174,6 +174,7 @@ public final class TechniqueState {
         validateCastRules(active);
         validateEntry(active);
         validatePaidWork(active);
+        validatePaidSegments(active);
         validatePendingModifiers(active);
         for (BoundSlot slot : active.getBinding().getSlotsList()) {
             TechniqueValues.localId(slot.getSlotId(), "binding.slot_id");
@@ -193,6 +194,20 @@ public final class TechniqueState {
                 throw TechniqueErrors.invalid("active_cast.paid_work_sequences", "做功序号无序、重复或超限");
             }
             previous = sequence;
+        }
+    }
+
+    private static void validatePaidSegments(ActiveCast active) {
+        // 已付连招段数有界；付过属性真元的段号须是已付的段，且严格递增。
+        if (active.getPaidSegments() < 0 || active.getPaidSegments() > TechniqueChainSegments.MAX_SEGMENTS) {
+            throw TechniqueErrors.invalid("active_cast.paid_segments", "已付连招段数超限");
+        }
+        int previousInfused = 0;
+        for (int infused : active.getInfusedSegmentsList()) {
+            if (infused <= previousInfused || infused > active.getPaidSegments()) {
+                throw TechniqueErrors.invalid("active_cast.infused_segments", "付过属性真元的段号不在已付段里或未递增");
+            }
+            previousInfused = infused;
         }
     }
 

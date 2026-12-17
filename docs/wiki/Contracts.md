@@ -588,7 +588,7 @@ oneof 编号固定为 `inspect=10`、`activity=11(BodyActivity)`、`effect=12(Ef
 - `TechniqueForecasts.forecast(registry, progress, nowMillis)` 给出阶段、起手剩余毫秒、是否可被僵直打断，
   以及尚未命中的打击（距命中毫秒与目录打击形状）。命中时刻与调度器同一投影：
   起手时刻加偏移减剪辑起点，剪辑起点前的打击不发。没有施放、已过收势或该版本不在目录时为空。
-  只有起手期且 `ActiveCast.interruptible_by_damage` 为真时可打断。
+  只有起手期且 `ActiveCast.interruptible_by_damage` 为真，或正处在可打断连招段的起势里时可打断。
 - `TechniqueForecasts.firstStrike(definition)` 给出普通起手后的第一次打击；承接只会更早，按普通起手估是保守值。
 - `TechniqueForecasts.firstHit(definition)` 回答「这一式会不会打人、最早哪一刻、多远够得着、要不要近身」，
   宿主 AI 认打击只看它，不按效果类型各写一份。兵器、腿、拳掌（`limb_strike`）取各自的 `distance`，
@@ -689,6 +689,30 @@ Framework 活动提交，成功后才交付同刻世界效果。单笔组织/器
 原起手真元不变，取消不退已付费用，未开始段直接丢弃；到时付不起会停止施放并清理世界约束。
 
 承接跳过起播点之前的费用，恰好在起播点开始的段随起手支付；后续段减去剪辑偏移。
+
+### 连招段（`segments=29`）
+
+真炁功法这类 3–5 秒的整套连招写成一个式：第一段就是本式原有的起手与 `cost`，
+`TechniqueDefinition.segments` 依次声明后续各段 `ChainSegment`：
+
+- `start_millis`：段起点，相对起手；严格晚于起手结束和上一段，早于收势结束。各段严格递增，最多 16 段。
+- `strike_millis`：本段第一击的时刻，`[start_millis, 收势结束]`；`[start, strike)` 是本段起势。
+- `qi`：本段真元费，规则与 `cost.qi` 相同（付款槽、属性匹配、相态、分配方式），可以为空。
+  到段起点按起手时的绑定扣费，附属真元倍率照用；付不起时不写费用，整套在此断开，按 `INTERRUPTED` 收场：
+  段起点之前的效果照发，段起点及其后的效果都不发，已付的起手费和前段费不退，冷却从断开时刻算。
+- `interruptible_by_damage`：本段起势里受僵直，整套断开（`INTERRUPTED`）；首击之后、段与段之间受僵直照常打完。
+  起手阶段是否可打断仍看 `phases.interruptible_by_damage`。
+- `infusion_qi`：本段的属性真元，可以为空。段起点先把它和 `qi` 一并试扣（属性真元在前，免得任意属性的段费先吃掉它），
+  付得起时记进 `ActiveCast.infused_segments=37`（段序号从 1 数）；付不起只扣 `qi`，本段照出、只是不附行，不算断开。
+  每条须按属性扣（`EXACT_VARIANT` 或 `ATTRIBUTE_AT_LEAST_PHASE`），属性等于本式附行的属性；
+  填了它，本式唯一的 `elemental_infusion` 须落在本段里（本段起点到下一段起点），否则目录拒绝。
+  附行落在不带 `infusion_qi` 的段或起手段里时照旧无条件生效。
+
+打击、声音、冲量、做功仍写在 `effects` 里，按 `at_millis` 落在哪段就归哪段，不在段里重复声明。
+段时刻与做功、打击同一投影：起手时刻加（偏移减剪辑起点）按起手速度缩放；承接跳过的段不补收。
+`ActiveCast.paid_segments=36` 保存已付段数，活动身份为 `technique_segment_<cast_id>_<段序号>`（从 1 数），
+回执丢失时身体里的段数阻止重复扣费。持续式和运功式不能分段。
+`TechniqueForecasts.forecast` 在可打断段的起势里也报 `interruptible`。
 迟到 tick 按原事件边界依次付费、交付效果；每次费用以宿主当前身体时刻为准，不回溯身体时钟。
 效果重试不能越过未确认的边界；回调取消须先处理，再决定是否继续下一段。
 恢复入口取消残留施放，不补执行离线期间的费用或射击。

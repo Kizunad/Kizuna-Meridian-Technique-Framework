@@ -64,6 +64,7 @@ final class TechniqueDefinitions {
         validateCosts(addons, templates, slots, definition, addonCostPayers);
         validateProjectileDefinition(definition);
         validateEffects(addons, templates, slots, definition);
+        TechniqueChainSegments.validate(addons, slots, definition);
         if (definition.hasBodyScaling()) {
             TechniqueConditions.validateScaling(definition.getBodyScaling(), slots);
         }
@@ -198,30 +199,36 @@ final class TechniqueDefinitions {
                 || cost.getAddonCostsCount() > MAX_COSTS) {
             throw TechniqueErrors.invalid("cost", "缺少费用声明或费用条数超限");
         }
-        var organPayers = new HashSet<String>();
-        for (QiCost qi : cost.getQiList()) {
-            TechniqueSlot slot = requirePayer(slots, qi.getSlotId(), organPayers);
-            validateQiMatching(addons, qi);
-            if (qi.getPhaseValue() <= 0 || qi.getPhase() == BodyMessages.QiPhase.UNRECOGNIZED) {
-                throw TechniqueErrors.invalid("cost.qi.phase", "未知相态");
-            }
-            double amount = positive(qi.getAmount(), Unit.QI, MAX_QUANTITY, "cost.qi.amount");
-            if (amount < QiAccounting.MIN_TRANSFER_QI) {
-                throw TechniqueErrors.invalid("cost.qi.amount", "费用低于 Framework 的最小可流转单位");
-            }
-            QiDistribution distribution = qi.getDistribution();
-            if (qi.getDistributionValue() <= 0 || distribution == QiDistribution.UNRECOGNIZED) {
-                throw TechniqueErrors.invalid("cost.qi.distribution", "费用分配方式必须显式声明");
-            }
-            if (distribution == QiDistribution.EVEN) {
-                TechniqueQiCosts.validateEvenShares(amount, slot.getMinimumCount(), slot.getMaximumCount());
-            }
-        }
+        validateQi(addons, slots, cost.getQiList(), "cost.qi");
         for (WorkCost work : cost.getWorkList()) {
             validateWork(addons, templates, slots, work);
         }
         for (int index = 0; index < cost.getAddonCostsCount(); index++) {
             validateAddonCost(addonCostPayers, cost.getAddonCosts(index), index);
+        }
+    }
+
+    static void validateQi(AddonRegistry addons, Map<String, TechniqueSlot> slots, List<QiCost> costs,
+                           String path) {
+        // 起手费用与连招各段费用同一套规则：付款槽、属性匹配、相态、数量和分配方式。
+        var organPayers = new HashSet<String>();
+        for (QiCost qi : costs) {
+            TechniqueSlot slot = requirePayer(slots, qi.getSlotId(), organPayers);
+            validateQiMatching(addons, qi);
+            if (qi.getPhaseValue() <= 0 || qi.getPhase() == BodyMessages.QiPhase.UNRECOGNIZED) {
+                throw TechniqueErrors.invalid(path + ".phase", "未知相态");
+            }
+            double amount = positive(qi.getAmount(), Unit.QI, MAX_QUANTITY, path + ".amount");
+            if (amount < QiAccounting.MIN_TRANSFER_QI) {
+                throw TechniqueErrors.invalid(path + ".amount", "费用低于 Framework 的最小可流转单位");
+            }
+            QiDistribution distribution = qi.getDistribution();
+            if (qi.getDistributionValue() <= 0 || distribution == QiDistribution.UNRECOGNIZED) {
+                throw TechniqueErrors.invalid(path + ".distribution", "费用分配方式必须显式声明");
+            }
+            if (distribution == QiDistribution.EVEN) {
+                TechniqueQiCosts.validateEvenShares(amount, slot.getMinimumCount(), slot.getMaximumCount());
+            }
         }
     }
 

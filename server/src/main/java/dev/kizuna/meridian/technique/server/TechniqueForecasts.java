@@ -57,7 +57,8 @@ public final class TechniqueForecasts {
             return Optional.empty();
         }
         long warmupLeft = Math.max(0, active.getWarmupEndMillis() - nowMillis);
-        boolean interruptible = active.getInterruptibleByDamage() && phase == CastPhase.WARMUP;
+        boolean interruptible = (active.getInterruptibleByDamage() && phase == CastPhase.WARMUP)
+                || TechniqueChainSegments.staggerable(definition.get(), active, nowMillis);
         var strikes = strikes(definition.get(), active, nowMillis);
         return Optional.of(new CastForecast(active, phase, warmupLeft, interruptible, strikes,
                 TechniqueTimings.opening(definition.get(), active, nowMillis)));

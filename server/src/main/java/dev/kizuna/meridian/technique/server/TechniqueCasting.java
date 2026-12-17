@@ -7,6 +7,7 @@ import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -436,11 +437,19 @@ public final class TechniqueCasting {
             long modifierBoundary = TechniqueScheduledModifiers.boundary(active, previousMillis, nowMillis);
             long infusionBoundary = TechniqueScheduledInfusions.boundary(
                     currentDefinition, active, previousMillis, nowMillis);
-            long effectBoundary = Math.min(Math.min(workBoundary, modifierBoundary), infusionBoundary);
+            long segmentBoundary = TechniqueChainSegments.boundary(
+                    currentDefinition, active, previousMillis, nowMillis);
+            long effectBoundary = Math.min(Math.min(Math.min(workBoundary, modifierBoundary), infusionBoundary),
+                    segmentBoundary);
             boundaryMillis = TechniqueSustained.boundary(active, previousMillis, effectBoundary);
             BodySnapshot modifiedBody = TechniqueScheduledModifiers.applyDue(host, body, boundaryMillis);
+            TechniqueChainSegments.Payment segment = TechniqueChainSegments.payDue(
+                    host, currentDefinition, registry.addonCostPayers(), modifiedBody, boundaryMillis);
+            if (segment.broken()) {
+                return breakChain(host, currentDefinition, segment.body(), active, previousMillis, boundaryMillis);
+            }
             BodySnapshot workedBody = TechniqueScheduledWork.payDue(
-                    host, currentDefinition, modifiedBody, boundaryMillis);
+                    host, currentDefinition, segment.body(), boundaryMillis);
             paidBody = TechniqueScheduledInfusions.applyDue(host, currentDefinition, workedBody, boundaryMillis);
             if (paidBody != workedBody) {
                 // applyDue 只有真写了附行才换一份身体回来。
@@ -459,6 +468,15 @@ public final class TechniqueCasting {
                     due.effects(), Optional.empty(), boundaryMillis, began);
         }
         return stop(host, paidBody, TechniqueState.read(paidBody), CastPhase.FINISHED, due.effects()).with(began);
+    }
+
+    private AdvanceResult breakChain(TechniqueHost host, TechniqueDefinition definition, BodySnapshot body,
+                                     ActiveCast active, long previousMillis, long segmentMillis) {
+        // 付不起下一段：前段到这一刻之前的效果照发，本段及其后都不发，整套按被打断收场。
+        long lastMillis = segmentMillis - 1;
+        var effects = new ArrayList<>(due(active, previousMillis, lastMillis).effects());
+        effects.addAll(stopEffects(active, lastMillis, lastMillis));
+        return stop(host, body, TechniqueState.read(body), CastPhase.INTERRUPTED, effects);
     }
 
     private static TechniqueScheduler.Due leapsFromGround(TechniqueHost host,
@@ -542,6 +560,13 @@ public final class TechniqueCasting {
             CastPhase phase = TechniqueScheduler.phase(active, nowMillis);
             CastPhase ending = signal == Signal.INTERCEPT ? intercepted(active, nowMillis, expectedCastId)
                     : ending(active, phase, signal, expectedCastId);
+            if (ending == CastPhase.CAST_PHASE_UNSPECIFIED && signal == Signal.STAGGER
+                    && phase != CastPhase.FINISHED && registry.find(active.getRequest().getTechnique())
+                    .filter(definition -> TechniqueChainSegments.staggerable(definition, active, nowMillis))
+                    .isPresent()) {
+                // 连招段起势里的僵直断开整套；目录已卸载的式无从判断，不打断。
+                ending = CastPhase.INTERRUPTED;
+            }
             if (ending == CastPhase.CAST_PHASE_UNSPECIFIED) {
                 return new AdvanceResult(outcome(active, phase, body.revision()),
                         List.of(), Optional.empty(), nowMillis);

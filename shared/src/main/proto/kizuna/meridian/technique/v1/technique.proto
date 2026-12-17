@@ -907,6 +907,13 @@ message LaunchProjectile {
   optional bool mirror_by_hand = 15;
   UseBrew brew = 16; // HELD_SPLASH_BREW 必填，随弹丸保存到落地
   Timing timing = 17; // 时机：看射中那一刻，不看撒放那一刻；投巫药的式不能写
+  // 落点：和打击的意思不同，这里写的是「允许的组」。射中那一刻按弹丸进目标碰撞箱的位置
+  // 照部位高度表（TechniquePartBands）分出头、躯干、臂、腿，分出的组在 main/low/high 里才用它，
+  // 不在就照没写落点结算。不按撒放时的俯仰改写部位：箭扎在哪儿就伤在哪儿。不写照旧。
+  Placement placement = 18;
+  // 接续：射中那一刻看目标现状，后果只能写剂量、落点（同上，允许的组）、不被盾挡、硬直；
+  // 站位和命中挂状态要施放者在场结算，弹丸不能写。写了硬直的式要声明 body_scaling。不写照旧。
+  Exploit exploit = 19;
 }
 message LaunchProjectileIntent {
   LaunchProjectile projectile = 1;

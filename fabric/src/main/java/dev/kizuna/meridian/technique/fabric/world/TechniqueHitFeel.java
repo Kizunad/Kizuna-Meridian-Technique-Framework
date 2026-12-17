@@ -54,6 +54,9 @@ public final class TechniqueHitFeel {
             if (!blocked && taken > 0) {
                 send(target, source, tier(taken / target.getMaxHealth()), false,
                         BlockedAttackSource.BLOCKED_ATTACK_SOURCE_UNSPECIFIED);
+            } else {
+                // 整下被盾接住或没掉血：不算加重，扣血那层收尾时也别补那一声。
+                TechniquePunishCue.silence(target, source);
             }
         });
         // 打死的那一下不走「受伤以后」，单独报成最重一档。
@@ -116,8 +119,8 @@ public final class TechniqueHitFeel {
                 || source != null && !blocked && TechniqueExploitScope.dosed(target, source);
         HitTier shown = punished ? heavier(tier) : tier;
         if (punished) {
-            // 加重那一声谁都听得见，不归只给出手者看的格斗特效管。
-            TechniqueSettleFeel.punished(attacker, target);
+            // 加重那一声谁都听得见，不归只给出手者看的格斗特效管；一下只响一次。
+            TechniquePunishCue.ring(attacker, target, source);
         }
         send(target, attacker, new Look(hint, shown, blocked, blockedSource, group, judgement.intercepted(),
                 punished, false /* parried */));
@@ -223,7 +226,7 @@ public final class TechniqueHitFeel {
                 .build();
     }
 
-    private static boolean struck(DamageSource source, LivingEntity attacker) {
+    static boolean struck(DamageSource source, LivingEntity attacker) {
         // 近身直接打中（直接来源就是出手者）或射中；爆炸即便有主也不算。
         if (source.is(DamageTypeTags.IS_EXPLOSION)) {
             return false;

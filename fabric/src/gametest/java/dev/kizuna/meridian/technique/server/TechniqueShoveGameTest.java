@@ -53,6 +53,8 @@ import static dev.kizuna.meridian.technique.server.TechniqueGameTestTicks.DEFAUL
 public final class TechniqueShoveGameTest {
     private static final Vec3 ORIGIN = new Vec3(2.5, 1, 1.5);
     private static final double APART = 1.5;
+    /** 原版带击退的伤害类型（generic 在 no_knockback 里）。 */
+    private static final String KNOCKING_DAMAGE = "minecraft:mob_attack";
     private static final double FAR_APART = 4;
     /** 贴墙时后背离墙面留的缝，小于结算认作挪动的最小距离。 */
     private static final double FLUSH_GAP = 0.01;
@@ -71,6 +73,8 @@ public final class TechniqueShoveGameTest {
     private static final double PULL_GAP = 0.4;
     private static final double GAP_SLACK = 0.15;
     private static final double HALF = 0.5;
+    /** 挪不到这么远算没动。 */
+    private static final double STILL = 0.1;
     private static final double WEAK_LEGS = 0.3;
     private static final long DOWN_MILLIS = 1200;
     private static final double BASE_DAMAGE = 1;
@@ -247,6 +251,53 @@ public final class TechniqueShoveGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void plainStrikeIsKnockedBackByVanilla(GameTestHelper context) {
+        // 对照：同样一下不写站位，目标照原版受击被推开，证明这种伤害类型本来带击退。
+        // 原版通用伤害（generic）在 no_knockback 里、本来就不击退，这两条换成生物近战（mob_attack）。
+        // 单独一条用例、场上只打这一下，不和写了站位的那一下挤在同一刻。
+        Pair plain = pair(context, 0, APART);
+        Vec3 start = plain.target().position();
+        float health = plain.target().getHealth();
+        EffectIntent unshoved = knocking(intent(retreat()));
+        strike(plain, unshoved.toBuilder().setWeaponStrike(unshoved.getWeaponStrike().toBuilder()
+                .setStrike(unshoved.getWeaponStrike().getStrike().toBuilder().clearShove())).build());
+        // 打完这一刻的速度进日志：没推动时看是没挨打、没给速度，还是给了速度没走。
+        System.out.println("[twist] 不写站位打完速度 " + plain.target().getDeltaMovement());
+        context.assertTrue(plain.target().getHealth() < health, "不写站位的那一下没打中目标");
+        context.runAfterDelay(SETTLE_TICKS, () -> {
+            double knocked = flat(plain.target().position().subtract(start));
+            context.assertTrue(knocked > STILL, "不写站位的那一下也没被原版击退，测不出差别：" + knocked);
+            finish(context, plain);
+        });
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void shovingStrikeTakesOverFromVanillaKnockback(GameTestHelper context) {
+        // 伤害类型换成原版生物近战（不在 no_knockback，对照见上一条）：写了拉开的那一下只挪施放者，
+        // 目标确实挨了打，却不被原版受击击退推走。
+        Pair shoving = pair(context, 0, APART);
+        Vec3 start = shoving.target().position();
+        float health = shoving.target().getHealth();
+        strike(shoving, knocking(intent(retreat())));
+        System.out.println("[twist] 写了站位打完速度 " + shoving.target().getDeltaMovement());
+        context.assertTrue(shoving.target().getHealth() < health, "写了站位的那一下没打中目标");
+        context.runAfterDelay(SETTLE_TICKS, () -> {
+            double held = flat(shoving.target().position().subtract(start));
+            context.assertTrue(held < STILL, "写了站位的那一下目标还被原版击退推了 " + held + " 格");
+            finish(context, shoving);
+        });
+    }
+
+    private static void strike(Pair pair, EffectIntent intent) {
+        // 正式打击执行器，拿木棍打这一对里的目标。
+        pair.caster().setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
+        LivingEntity target = pair.target();
+        var effects = new TechniqueWorldEffects(pair.caster(), () -> TechniqueWorldEffects.Policy.MOB,
+                candidate -> candidate == target, (striker, source, strike) -> strike.run(), "minecraft");
+        effects.strike(intent);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void swapSoundsOnceBetweenTheTwoSpots(GameTestHelper context) {
         // 换位换成了：两地中间响一声「换位」。
         Pair pair = pair(context, 0, APART);
@@ -361,6 +412,14 @@ public final class TechniqueShoveGameTest {
     private static double flat(Vec3 delta) {
         // 水平距离。
         return Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+    }
+
+    private static EffectIntent knocking(EffectIntent intent) {
+        // 同一下改用原版带击退的伤害类型：生物近战。
+        var strike = intent.getWeaponStrike().getStrike().toBuilder()
+                .setMainHandDamageTypeId(KNOCKING_DAMAGE)
+                .setOffHandDamageTypeId(KNOCKING_DAMAGE);
+        return intent.toBuilder().setWeaponStrike(intent.getWeaponStrike().toBuilder().setStrike(strike)).build();
     }
 
     private static EffectIntent intent(Shove shove) {

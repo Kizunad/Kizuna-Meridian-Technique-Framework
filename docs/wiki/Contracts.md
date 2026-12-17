@@ -919,6 +919,15 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   - `group(caster, target, placement)`、`pitchBelowLine(caster, target)`：只读，给测试和类人 AI 预判。
   - `gazePoint(caster, target, lean)`：NPC 想平视、压低、抬高时眼睛该看哪一点。原版生物看对方眼睛，两格左右就会被当成抬头。
 - 兵器牵制钉住的部位（`TechniqueWeaponBinds`）优先于落点。
+- 弹丸：`LaunchProjectile.placement`（18 号）。和打击不同，这里写的是**允许的组**，不按撒放时的俯仰选。
+  射中那一刻量弹丸进目标碰撞箱的点（原版放大过的碰撞箱交来的点先收回到箱上）落在哪一组：照部位高度表
+  `TechniquePartBands.groupAt`，腿以下、肩以上按高度，中段离身体中线超过躯干宽度算臂。这一组是 `main`、`low`、`high` 之一才用，
+  不是就照没写落点结算（伤害附属普通的攻击者偏好）。箭扎在哪儿就伤在哪儿，描框描的也是这一组。
+  - 蹲、骑按碰撞箱此刻的高度量；躺着的人（睡、游泳、滑翔）碰撞箱只剩一小块，改按身体纵轴量，头那端到脚那端比例同上：
+    睡着的人头在枕头那头（床的朝向），游、滑翔的人头朝身体朝向。
+  - 宿主接口：`impactGroup(target, impact, allowed)` 回允许的那一组或空，`landIn(target, source, group, hit)` 套在扣血外面；
+    `impactBand(target, impact)` 只读，给测试。人体的行矢在 `TechniqueArrowMixin` 里按这两步走。
+  - 没写这个字段的箭不改，照旧随机挑部位。
 - 部位闪：`HitFeel.part_group=12` 带这一击落中的组（没走落点为空），打中高度取该组在碰撞箱上的中段
   （`TechniquePartBands`）。客户端在那一组外面描框约 0.2 秒，和打中粒子同一个开关，不出文字。
 
@@ -938,6 +947,8 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   `interceptCast(entityUuid, castId)` 只断指名的、还没出击的那一次，费用不退、冷却保留，结束原因是 `STAGGERED`。
 - 给宿主 AI：`TechniqueForecasts.CastForecast.opening()` 是对手此刻的窗口和还剩多少毫秒（起手剩到第一次出击，
   收招剩到收势结束）；`TechniqueTimings.firstTiming(definition)` 是自己这一式最早那一下写的时机。
+- 兵器击里带 `splash` 的泼洒（流金剑的金泼）也按时机结算：每个泼中的人各判一次，泼的伤害乘 `doseMultiplier()`，
+  泼中以后 `settle`；局部伤害宿主（`TechniqueWeaponSplash.HIT`）要用交来的那个伤害来源对象扣血，命中提示才认得出。
 - 宿主接口 `TechniqueTimingScope`，兵器击由功法库自己走，拳脚和行矢由宿主按这三步走：
   1. 扣血前 `judge(target, timing)`，伤害乘 `doseMultiplier()`。必须在扣血前判，受击硬直会先把对方的起手打断；
   2. 扣血套在 `during(target, source, judgement, hit)` 里；
@@ -947,6 +958,9 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   加重标 `HitFeel.punished=14`、`HitFeel.tier` 往上跳一档（最多到重），同时在目标处响一声 `meridian_technique:settle.punish`（比普通命中闷一档）。
   出手的玩家本人在打中处多看到一圈迸开的星点：截击是附魔星，加重是暴击星（跟命中粒子同一个开关，只给出手者看）。
   都不出文字。
+- `settle.punish` 一下只响一次，不管伤害走哪条路：走原版受伤入口的由命中提示响；宿主直接提交到身体的
+  （有身体的人挨透劲的拳脚、泼金这类，不经原版受伤入口，也就没有 `HitFeel`）由 `during` 在这一下真扣了血以后补响。
+  整下被盾接住、没掉血的不响。接续加了剂量的同理。
 
 ## 站位（四类结算之三）
 
@@ -969,7 +983,12 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   越界、写错类型开服报错。
 - 腿的能力比由宿主经 `TechniqueShoveScope.LEG_CAPABILITY` 报（人体附属报两条腿里弱的那条的肌肉力量比）；
   几个宿主都报取最弱的，没人报按 1。
-- 宿主接口：兵器击由功法库自己走；拳脚由宿主在真打中以后调 `TechniqueShoveScope.settle(caster, target, shove, casterScale)`。
+- 原版受击击退不叠上来：这一下写了站位（式本身的，或接续成立换上的），打目标的那次受伤套在
+  `TechniqueShoveScope.quietly(target, source, shove, hit)` 里，原版受伤顺带的击退在 `LivingEntity.knockback` 入口被拦下，
+  人只由站位挪。只认同一个目标、同一个来源对象，附伤、反伤照旧击退；没写站位的式照旧有原版击退。
+  所以共用的伤害类型（一本书几式都用）不必整个进 `minecraft:no_knockback`；已经进了的不受影响。
+- 宿主接口：兵器击由功法库自己走；拳脚由宿主在扣血外面套 `quietly`（人体 `HumanLimbStrikes` 已套），
+  真打中以后调 `TechniqueShoveScope.settle(caster, target, shove, casterScale)`。
   `meters(...)` 和 `footing(target)` 只读，给测试和 AI 预判用。`TechniqueService.kicking(entityUuid)` 只读。
 - 看得出来（`TechniqueSettleFeel`，不出文字）：逼退、拉近、拉开真挪动了人，就在被挪的人脚下扬一小撮脚下方块的碎屑，
   响一声这种站位自己的 `meridian_technique:settle.push`、`settle.pull`、`settle.retreat`；贴墙没挪动的不扬不响。
@@ -981,8 +1000,10 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 
 ## 接续（四类结算之四）
 
-- 目录：`WeaponStrike.exploit`（35 号）、`LimbStrike.exploit`（27 号），消息 `Exploit{any, placement,
-  dose_multiplier, target_statuses, shove, unblockable, stagger_millis}`。
+- 目录：`WeaponStrike.exploit`（35 号）、`LimbStrike.exploit`（27 号）、`LaunchProjectile.exploit`（19 号），消息 `Exploit{any,
+  placement, dose_multiplier, target_statuses, shove, unblockable, stagger_millis}`。
+  弹丸看射中那一刻，后果只能写 `dose_multiplier`、`placement`（同弹丸落点，是允许的组）、`unblockable`、`stagger_millis`；
+  站位和命中挂状态要施放者在场结算，弹丸写了拒绝。投巫药的式不能写。不写照旧。
 - 条件 `any`：1–4 条 `ExploitCondition`，满足任一条就成立，同一条不能写两遍。只看目标此刻身上的东西：
   不记连段、不记谁先打的，条件在这一下结算之前读，这一下自己挂的东西不算。
   - `EXPLOIT_LEG_HURT`、`EXPLOIT_ARM_HURT`：弱的那条腿、臂能力比低于站位的 `unsteady_leg_capability`。
@@ -1006,6 +1027,8 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
   `active(target, written, exploit)`、`lowerShield`、`placement`、`doseMultiplier`、`shove`、`settle`；
   扣血套在 `during(target, source, active, hit)` 里（和时机的 `during` 各套一层），命中提示才知道这一下接续加了剂量。
   `read(target)` 只读，给测试和 AI 预判用。
+  弹丸由宿主在射中时调 `active`、`lowerShield`、`placement`、`doseMultiplier`、`during`，真扎中以后调
+  `settleProjectile(target, active, casterScale)`（只给硬直，身体加成取撒放那一刻记在箭上的）。人体行矢已接。
 - 看得出来：接续只借已有的反馈，不另出文字。加了剂量的和时机加重一样标 `HitFeel.punished`、档位跳一档、
   响 `settle.punish`；没加剂量的接续不算加重。状态、站位、硬直各有自己的粒子和声音；放盾只看得到盾放下。
   换落点只在部位闪光上看得出来。

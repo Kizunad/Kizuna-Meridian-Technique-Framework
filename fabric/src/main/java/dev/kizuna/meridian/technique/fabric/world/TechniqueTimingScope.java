@@ -7,6 +7,7 @@ import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueTimings;
 import dev.kizuna.meridian.technique.server.TechniqueTimings.CastWindow;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -20,7 +21,8 @@ import net.minecraft.world.entity.LivingEntity;
  */
 public final class TechniqueTimingScope {
     private static final double UNCHANGED = 1;
-    private record Landing(LivingEntity target, DamageSource source, Judgement judgement) { }
+    /** punishCue：这一下加重那一声已经有人认领（响过或判定不该响）。 */
+    private record Landing(LivingEntity target, DamageSource source, Judgement judgement, AtomicBoolean punishCue) { }
     private static final ScopedValue<Landing> LANDING = ScopedValue.newInstance();
     private static TechniqueTimingSettings settings = TechniqueTimingSettings.DEFAULT;
 
@@ -63,7 +65,24 @@ public final class TechniqueTimingScope {
 
     /** 扣血套在这里面，命中提示据此标截击、把加重跳一档。 */
     public static boolean during(LivingEntity target, DamageSource source, Judgement judgement, BooleanSupplier hit) {
-        return ScopedValue.where(LANDING, new Landing(target, source, judgement)).call(hit::getAsBoolean);
+        // 有身体的人挨直接伤害（透劲的拳脚、泼金这类）不经原版受伤入口，命中提示响不了加重；
+        // 真扣了血就在收尾时补一声，命中提示响过的不再响。
+        Landing landing = new Landing(target, source, judgement, new AtomicBoolean());
+        return ScopedValue.where(LANDING, landing).call(() -> {
+            boolean landed = hit.getAsBoolean();
+            if (landed && judgement.punished()) {
+                TechniquePunishCue.fallback(target, source);
+            }
+            return landed;
+        });
+    }
+
+    /** 认领这一下加重那一声；不在这一层里（或不是这一下）算没人认领过。认领到了返回 true。 */
+    static boolean claimPunishCue(LivingEntity target, DamageSource source) {
+        if (LANDING.isBound() && LANDING.get().target() == target && LANDING.get().source() == source) {
+            return LANDING.get().punishCue().compareAndSet(false, true);
+        }
+        return true;
     }
 
     /** 这一下的判定；只认同一个目标、同一个来源对象，附伤和反伤不继承。 */

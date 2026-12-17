@@ -87,6 +87,25 @@ final class TechniqueProjectiles {
             }
             TechniqueTimings.validate(projectile.getTiming(), "launch_projectile.timing");
         }
+        validateLanding(projectile);
+    }
+
+    private static void validateLanding(LaunchProjectile projectile) {
+        // 落点、接续都看弹丸扎中人的那一下；投巫药落地起效，没有这一下。接续的站位、挂状态要施放者在场，弹丸不收。
+        boolean brew = projectile.getProjectileWeapon() == ProjectileWeaponCategory.HELD_SPLASH_BREW;
+        if (projectile.hasPlacement()) {
+            TechniquePlacements.validate(projectile.getPlacement(), "launch_projectile.placement");
+        }
+        if (!projectile.hasExploit()) {
+            return;
+        }
+        if (brew) {
+            throw TechniqueErrors.invalid("launch_projectile.exploit", "投巫药的式不能写接续");
+        }
+        TechniqueExploits.validate(projectile.getExploit(), "launch_projectile.exploit");
+        if (projectile.getExploit().hasShove() || projectile.getExploit().getTargetStatusesCount() > 0) {
+            throw TechniqueErrors.invalid("launch_projectile.exploit", "弹丸的接续不能写站位或命中挂状态");
+        }
     }
 
     private static void validateFlags(LaunchProjectile projectile) {

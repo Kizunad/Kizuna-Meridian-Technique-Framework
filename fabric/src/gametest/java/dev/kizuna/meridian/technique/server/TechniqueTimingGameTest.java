@@ -2,6 +2,7 @@ package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSettleFeel;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWorldEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
@@ -19,6 +20,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrikeI
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -31,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import java.util.function.DoubleSupplier;
 
 import static dev.kizuna.meridian.technique.server.CombatTechniqueFixtures.Hit;
@@ -104,6 +107,35 @@ public final class TechniqueTimingGameTest {
         context.assertTrue(heard.isEmpty(), "没加重也响了结算音：" + heard);
         context.assertTrue(casting(duel) && !staggered(duel), "加重在起手时打断或硬直了对方");
         finish(context, duel);
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void punishSoundsOnceWhicheverWayTheDamageLands(GameTestHelper context) {
+        // 加重那一声一下只响一次：走原版受伤入口的由命中提示响，收尾不再补；
+        // 不经原版受伤入口直接扣的（宿主的直接伤害路，比如有身体的人挨透劲）由收尾补响；没扣到血的不响。
+        Mob attacker = stand(context, EntityTypes.VINDICATOR, 0);
+        Mob target = stand(context, EntityTypes.HUSK, APART);
+        var punish = new TechniqueTimingScope.Judgement(TimingKind.PUNISH, null, 0, PUNISH_MULTIPLIER);
+        var sources = context.getLevel().damageSources();
+        var vanilla = sources.mobAttack(attacker);
+        List<String> throughVanilla = punishing(target, vanilla, punish,
+                () -> target.hurtServer(context.getLevel(), vanilla, (float) BASE_DAMAGE));
+        context.assertTrue(throughVanilla.equals(List.of("punish")), "走原版受伤入口的加重没响或响了两声：" + throughVanilla);
+        List<String> direct = punishing(target, sources.mobAttack(attacker), punish, () -> true);
+        context.assertTrue(direct.equals(List.of("punish")), "直接扣血的加重没补响：" + direct);
+        List<String> missed = punishing(target, sources.mobAttack(attacker), punish, () -> false);
+        context.assertTrue(missed.isEmpty(), "没扣到血也响了加重：" + missed);
+        target.discard();
+        attacker.discard();
+        context.succeed();
+    }
+
+    private static List<String> punishing(LivingEntity target, DamageSource source,
+                                          TechniqueTimingScope.Judgement judgement, BooleanSupplier hit) {
+        // 套在时机作用域里扣这一下，记下这期间的结算音。
+        List<String> heard = new CopyOnWriteArrayList<>();
+        listening(heard, () -> TechniqueTimingScope.during(target, source, judgement, hit) ? 1 : 0);
+        return heard;
     }
 
     private static double listening(List<String> heard, DoubleSupplier strike) {

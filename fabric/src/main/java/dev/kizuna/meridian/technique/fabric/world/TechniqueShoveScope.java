@@ -8,8 +8,10 @@ import dev.kizuna.meridian.technique.server.TechniqueService;
 import dev.kizuna.meridian.technique.server.TechniqueService.StaggerKind;
 import dev.kizuna.meridian.technique.server.TechniqueShoves.Footing;
 import java.util.OptionalDouble;
+import java.util.function.BooleanSupplier;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.phys.Vec3;
@@ -19,6 +21,9 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>兵器击由功法库自己走；拳脚由宿主（人体）在真打中（没被盾挡住）以后调 {@link #settle}。
  * 腿有多稳由宿主经 {@link #LEG_CAPABILITY} 报上来；没人报的身体按两腿完好算。</p>
+ *
+ * <p>写了站位的那一下，打目标的那次受伤套在 {@link #quietly} 里：原版受伤顺带的击退不推，人只由站位挪。
+ * 这样伤害类型是整本书共用的（别的式还要原版击退）也不用进 {@code minecraft:no_knockback}。</p>
  */
 public final class TechniqueShoveScope {
     /** 每刻最多挪这么多格，免得一下子穿过薄墙。 */
@@ -26,6 +31,7 @@ public final class TechniqueShoveScope {
     /** 挪不到这么远就不挪，免得贴墙时抖一下。 */
     private static final double MINIMUM_SHIFT = 0.05;
     private static final double HALF = 0.5;
+    private static final ScopedValue<Quiet> QUIET = ScopedValue.newInstance();
     private static TechniqueShoveSettings settings = TechniqueShoveSettings.DEFAULT;
 
     /** 宿主报一个身体两条腿里弱的那条的能力比；报不出来返回空。 */
@@ -47,6 +53,8 @@ public final class TechniqueShoveScope {
                 return weakest;
             });
 
+    private record Quiet(LivingEntity target, DamageSource source) { }
+
     private TechniqueShoveScope() {
         // 结算只按当前调用执行，不保存。
     }
@@ -54,6 +62,28 @@ public final class TechniqueShoveScope {
     /** 开服时重读配置。 */
     public static void start() {
         settings = TechniqueShoveSettings.load();
+    }
+
+    /**
+     * 打一个目标的那次受伤：这一下写了站位（式本身的，或接续成立换上的），原版受伤顺带的击退就不推；没写照原样打。
+     * 兵器击由功法库自己套，拳脚由宿主（人体）在打每个目标时套。
+     */
+    public static boolean quietly(LivingEntity target, DamageSource source, Shove shove, BooleanSupplier hit) {
+        // 只在这次调用栈里认这个目标和来源对象，附伤、反伤用别的来源对象，照旧击退。
+        if (shove.getKind() == ShoveKind.SHOVE_KIND_UNSPECIFIED) {
+            return hit.getAsBoolean();
+        }
+        return ScopedValue.where(QUIET, new Quiet(target, source)).call(hit::getAsBoolean);
+    }
+
+    /** 原版击退前问：这一下推不推人归站位管。只认同一个目标、同一个来源对象。 */
+    public static boolean quieted(LivingEntity target, DamageSource source) {
+        // 作用域外、别的目标、别的来源都照原版。
+        if (!QUIET.isBound()) {
+            return false;
+        }
+        Quiet quiet = QUIET.get();
+        return quiet.target() == target && quiet.source() == source;
     }
 
     /** 弱的那条腿低于这个能力比算站不稳；接续的腿伤、臂伤也用这个门槛。 */

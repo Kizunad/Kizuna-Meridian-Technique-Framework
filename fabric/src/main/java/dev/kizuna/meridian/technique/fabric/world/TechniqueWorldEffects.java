@@ -11,6 +11,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ImpulseDirect
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.InjuryKind;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Placement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ShieldInteraction;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Shove;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundCue;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrike;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponHeatProfile;
@@ -283,19 +284,26 @@ public final class TechniqueWorldEffects {
         }
         TechniqueWeaponSplash.RELEASED.invoker().released(actor, effect.getTechnique());
         TechniqueWeaponSplash.show(actor, strike);
-        work.execute(actor, data.source(), () -> splashTargets(candidates, selected, data));
+        work.execute(actor, data.source(), () -> splashTargets(candidates, selected, data, effect));
     }
 
-    private void splashTargets(List<LivingEntity> candidates, List<String> selected, StrikeData data) {
+    private void splashTargets(List<LivingEntity> candidates, List<String> selected, StrikeData data,
+                               EffectIntent effect) {
         // 稳定的近远顺序分配同一把兵器的回收额，额度用完仍能命中。
+        // 泼中也按时机结算：对方起手里泼中截断、收招里泼中加重，和兵器击同一套（判在泼之前，泼中才结算）。
         var splash = data.strike().getSplash();
         int remaining = splash.getDropLimit();
         for (var target : candidates) {
             if (!selected.contains(target.getStringUUID())) {
                 continue;
             }
-            double dose = baseDamage(data.stack(), data.category(), target, data.source()) * data.multiplier();
-            if (TechniqueWeaponSplash.HIT.invoker().hit(target, data.source(), dose, splash)) {
+            Judgement judgement = TechniqueTimingScope.judge(target, data.strike().getTiming());
+            double dose = baseDamage(data.stack(), data.category(), target, data.source()) * data.multiplier()
+                    * judgement.doseMultiplier();
+            boolean hit = TechniqueTimingScope.during(target, data.source(), judgement,
+                    () -> TechniqueWeaponSplash.HIT.invoker().hit(target, data.source(), dose, splash));
+            if (hit) {
+                TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(effect));
                 TechniqueStatusBenefits.apply(target, splash.getCoating());
                 int count = Math.min(remaining, splash.getDropsPerTarget());
                 if (count > 0) {
@@ -420,6 +428,7 @@ public final class TechniqueWorldEffects {
 
     private void hitTarget(LivingEntity target, StrikeData data, EffectIntent effect, List<SoundCue> hitSounds) {
         // 接续、盾、剂量、时机、落点、击退、站位、状态、声音、回报，按这个次序结算一个目标。
+        // 写了站位的这一下，受伤时原版顺带的击退不推（TechniqueShoveScope.quietly），人只由站位挪。
         // 接续的条件在一切结算之前读，这一下自己挂的东西不算。
         Optional<Exploit> exploit = TechniqueExploitScope.active(target, data.strike().hasExploit(),
                 data.strike().getExploit());
@@ -435,10 +444,12 @@ public final class TechniqueWorldEffects {
         float dose = (float) (baseDamage(data.stack(), data.category(), target, data.source())
                 * data.multiplier() * judgement.doseMultiplier() * TechniqueExploitScope.doseMultiplier(exploit));
         Placement placement = TechniqueExploitScope.placement(data.strike().getPlacement(), exploit);
+        Shove shove = TechniqueExploitScope.shove(data.strike().getShove(), exploit);
         boolean damaged = TechniqueTimingScope.during(target, data.source(), judgement,
                 () -> TechniquePlacementScope.land(actor, target, data.source(), placement,
                         () -> TechniqueExploitScope.during(target, data.source(), exploit,
-                                () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose))));
+                                () -> TechniqueShoveScope.quietly(target, data.source(), shove,
+                                        () -> target.hurtServer((ServerLevel) target.level(), data.source(), dose)))));
         if (blocked && mode == ShieldInteraction.COOLDOWN_AFTER_BLOCK) {
             disableShield(target, data.strike().getShieldCooldownMillis());
         }
@@ -448,8 +459,7 @@ public final class TechniqueWorldEffects {
         }
         if (damaged && !shielded) {
             TechniqueTimingScope.settle(target, judgement, TechniqueAfflictions.bodyScale(effect));
-            TechniqueShoveScope.settle(actor, target, TechniqueExploitScope.shove(data.strike().getShove(), exploit),
-                    TechniqueAfflictions.bodyScale(effect));
+            TechniqueShoveScope.settle(actor, target, shove, TechniqueAfflictions.bodyScale(effect));
             TechniqueAfflictions.strike(TechniqueAfflictions.hit(actor, target,
                     data.strike().getTargetStatusesList(), effect, dose));
             TechniqueExploitScope.settle(actor, target, exploit, effect, dose);

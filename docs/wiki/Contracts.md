@@ -758,6 +758,16 @@ Fabric 端用 `LootTableEvents.MODIFY` 只往该实体自带的掉落表（`Enti
 `knows_volume` 只读 `this_entity`，在掉落那一刻问 `TechniqueService.known(uuid)`；没有功法宿主、服务未起或卷未知都判不会。
 数据包也可以在自己的表里写这个条件。
 
+### 抽签池
+
+`TechniqueVolume.draw_pool=8` 写 true 的卷可以被抽签附属抽到，缺省 false。功法库自己不抽签，只登记这个标记；
+剧情独占的卷、手艺卷和含天生式的卷不标。
+
+`TechniqueService.volumeAccess(uuid, volumeId)` 只读地回答这具身体此刻能不能学这一卷：
+`LEARNABLE`、`KNOWN`（全部式已会）、`PREREQUISITE`（缺前置卷）、`BODY`（经脉没开、天生式未解锁）、
+`UNAVAILABLE`（没有宿主、宿主拒绝查询、卷不存在或模板不符）。它和正式学习走同一套检查，答 `LEARNABLE` 之后紧接着
+`learn` 不会因为这些条件被拒。
+
 ### 状态提示
 
 鼠标指向背包里带组织修正的状态图标时，客户端按目录和原版剩余时间出说明，不读身体。

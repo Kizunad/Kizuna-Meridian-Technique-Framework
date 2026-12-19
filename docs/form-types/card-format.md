@@ -52,6 +52,7 @@
 | `tier` | 快兵或重兵 |
 | `family` | 兵器族：单手快兵、重兵、拳掌、腿、守、弓弩、内功（以后加长兵）。式型在这一族没有动作就报错 |
 | `prerequisite` | 本书前置卷 |
+| `draw_pool` | `true` 时这一卷进抽签池（见 Contracts「抽签池」）；缺省不进，剧情独占的卷不写 |
 | `sources` | 来源，**至少两条**（orch 12-03）。`{ kind = "drop", entity, chance, note }` 写进目录 `scroll_drops`；`{ kind = "tag", tag, note }` 把卷轴放进按物品标签取卷的池子（如路边伤者 `meridian_story:roadside_scrolls`）；其它 kind 只记 note，由接线步手接 |
 
 ### 每式一节 `[[forms]]`

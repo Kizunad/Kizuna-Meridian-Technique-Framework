@@ -174,6 +174,7 @@ class Volume:
     forms: list
     sources: list
     path: Path
+    draw_pool: bool = False
 
 
 @dataclass
@@ -285,8 +286,10 @@ def load_volume(path):
     sources = data.get("sources", [])
     for form in forms:
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
+    if not isinstance(data.get("draw_pool", False), bool):
+        raise CardError(f"{where} draw_pool 应为 true 或 false")
     return Volume(data["volume"], data["order"], data["realm"], data["tier"], data["family"], data.get("prerequisite"),
-                  forms, sources, path)
+                  forms, sources, path, data.get("draw_pool", False))
 
 
 # ── 规矩和回归表 ───────────────────────────────────────
@@ -1419,7 +1422,8 @@ def catalog(book, clocks, nums, rules, text):
     body = []
     for volume in book.volumes:
         title = text.get(f"item.{book.namespace}.{volume.id}_scroll", PLACEHOLDER)
-        body += ["volumes {", f'  id: "{book.full(volume.id)}"', f'  book_id: "{book.full(book.id)}"',
+        body += ["volumes {", f'  id: "{book.full(volume.id)}"', *(["  draw_pool: true"] if volume.draw_pool else []),
+                 f'  book_id: "{book.full(book.id)}"',
                  f"  display_name: {json.dumps(title, ensure_ascii=False)}"]
         if volume.prerequisite:
             body.append(f'  prerequisite_volume_ids: "{book.full(volume.prerequisite)}"')

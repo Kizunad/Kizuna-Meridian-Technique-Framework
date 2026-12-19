@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.core.BodySnapshot;
+import dev.kizuna.meridian.protocol.BodyProtobuf;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.Realm;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveCast;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastPhase;
@@ -27,6 +29,7 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.UUID;
 
 import static dev.kizuna.meridian.technique.server.Fixtures.ACTIVE;
 import static dev.kizuna.meridian.technique.server.Fixtures.COOLDOWN;
@@ -109,6 +112,34 @@ public class TechniqueStage6aTest {
         assertEquals(submissions, host.activitySubmissions);
         assertEquals(List.of(TECHNIQUE_ID, SECOND, THIRD), service.known(ENTITY).stream()
                 .map(entry -> entry.technique().getId()).toList());
+    }
+
+    @Test
+    public void volumeAccessAnswersLikeLearningWithoutWriting() {
+        // 只读查询和正式学习同一套检查：缺前置、能学、已会、卷不存在，问多少次都不写身体。
+        MemoryHost host = new MemoryHost(withProgress(body(Shape.TENDRIL), TechniqueState.empty()));
+        TechniqueService service = service(host, groupedRegistry(definition()));
+        BodySnapshot before = host.current();
+        assertEquals(TechniqueService.VolumeAccess.PREREQUISITE, service.volumeAccess(ENTITY, LOWER));
+        assertEquals(TechniqueService.VolumeAccess.LEARNABLE, service.volumeAccess(ENTITY, UPPER));
+        assertEquals(TechniqueService.VolumeAccess.UNAVAILABLE, service.volumeAccess(ENTITY, "sample:missing"));
+        assertEquals(TechniqueService.VolumeAccess.UNAVAILABLE, service.volumeAccess(new UUID(0, 1), UPPER));
+        assertEquals(before, host.current());
+        assertEquals(0, host.activitySubmissions);
+        service.learn(ENTITY, UPPER);
+        assertEquals(TechniqueService.VolumeAccess.KNOWN, service.volumeAccess(ENTITY, UPPER));
+        assertEquals(TechniqueService.VolumeAccess.LEARNABLE, service.volumeAccess(ENTITY, LOWER));
+    }
+
+    @Test
+    public void volumeAccessReportsClosedMeridians() {
+        // 卷里有一式要先开脉而境界不够：整卷答身体条件不够，和正式学习一样拒。
+        var gated = definition().toBuilder().setLearnRequiresOpenMeridians(true).build();
+        var low = BodyProtobuf.toMessage(body(Shape.PAIRED)).toBuilder().setRealm(Realm.WANDERING_QI).build();
+        MemoryHost host = new MemoryHost(withProgress(BodyProtobuf.fromMessage(low), TechniqueState.empty()));
+        TechniqueService service = service(host, groupedRegistry(gated));
+        assertEquals(TechniqueService.VolumeAccess.BODY, service.volumeAccess(ENTITY, UPPER));
+        assertThrows(TechniqueService.LearningDeniedException.class, () -> service.learn(ENTITY, UPPER));
     }
 
     @Test

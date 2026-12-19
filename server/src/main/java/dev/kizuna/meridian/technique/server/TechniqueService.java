@@ -535,6 +535,35 @@ public final class TechniqueService {
         return learn(entityUuid, definition);
     }
 
+    /** 这具身体此刻能不能学这一卷；只读，和 {@link #learn(UUID, String)} 走同一套检查。 */
+    public VolumeAccess volumeAccess(UUID entityUuid, String volumeId) {
+        TechniqueVolume volume = registry.findVolume(volumeId).orElse(null);
+        TechniqueHost host = hosts.resolve(Objects.requireNonNull(entityUuid)).orElse(null);
+        if (volume == null || host == null) {
+            return VolumeAccess.UNAVAILABLE;
+        }
+        BodySnapshot body;
+        try {
+            body = host.inspect().body();
+        } catch (TechniqueErrors.HostRejected rejected) {
+            return VolumeAccess.UNAVAILABLE;
+        }
+        var knowledge = TechniqueKnowledge.references(registry, body);
+        if (knowledge.containsAll(volume.getTechniquesList())) {
+            return VolumeAccess.KNOWN;
+        }
+        try {
+            validateSelection(body, knowledge, volume.getTechniquesList(), volume.getPrerequisiteVolumeIdsList());
+        } catch (PrerequisiteVolumeException missing) {
+            return VolumeAccess.PREREQUISITE;
+        } catch (InnateLockedException | LearningDeniedException denied) {
+            return VolumeAccess.BODY;
+        } catch (BodyTemplateMismatchException mismatch) {
+            return VolumeAccess.UNAVAILABLE;
+        }
+        return VolumeAccess.LEARNABLE;
+    }
+
     private List<KnownEntry> learnVolumes(UUID entityUuid, List<TechniqueVolume> volumes) {
         // 同次学习覆盖其中的前置卷；其余前置仍须已学，任一缺失都不提交部分知识。
         TechniqueHost host = requireHost(entityUuid);
@@ -565,21 +594,7 @@ public final class TechniqueService {
         // 只添加缺少的精确版本，一次活动和一次通知覆盖整组新学单式。
         TechniqueProgress progress = TechniqueState.read(body);
         var knowledge = TechniqueKnowledge.references(registry, body, progress);
-        for (var reference : references) {
-            if (!registry.applies(reference, body.template())) {
-                throw new BodyTemplateMismatchException();
-            }
-            var definition = registry.find(reference).orElseThrow();
-            if (!knowledge.contains(reference)) {
-                validateLearning(body, definition);
-            }
-        }
-        for (String id : prerequisites) {
-            TechniqueVolume prerequisite = registry.findVolume(id).orElseThrow();
-            if (!knowledge.containsAll(prerequisite.getTechniquesList())) {
-                throw new PrerequisiteVolumeException(id);
-            }
-        }
+        validateSelection(body, knowledge, references, prerequisites);
         List<KnownTechnique> additions = references.stream()
                 .filter(reference -> !knowledge.contains(reference))
                 .map(reference -> knownRecord(reference, body.settledAt().elapsedMillis()))
@@ -596,6 +611,26 @@ public final class TechniqueService {
         List<KnownEntry> result = entries(TechniqueKnowledge.references(registry, body, learned));
         publishKnownChanged(entityUuid, result);
         return result;
+    }
+
+    private void validateSelection(BodySnapshot body, List<TechniqueReference> knowledge,
+                                   List<TechniqueReference> references, List<String> prerequisites) {
+        // 正式学习和只读查询共用：模板、天生式、开脉，再到前置卷；已会的式不再核对开脉。
+        for (var reference : references) {
+            if (!registry.applies(reference, body.template())) {
+                throw new BodyTemplateMismatchException();
+            }
+            var definition = registry.find(reference).orElseThrow();
+            if (!knowledge.contains(reference)) {
+                validateLearning(body, definition);
+            }
+        }
+        for (String id : prerequisites) {
+            TechniqueVolume prerequisite = registry.findVolume(id).orElseThrow();
+            if (!knowledge.containsAll(prerequisite.getTechniquesList())) {
+                throw new PrerequisiteVolumeException(id);
+            }
+        }
     }
 
     private static void validateLearning(BodySnapshot body, TechniqueDefinition definition) {
@@ -2250,6 +2285,20 @@ public final class TechniqueService {
     private static String effectRequestId(EffectIntent effect) {
         // 同一施放中的各效果独立去重，停止表现和解锁也各有固定身份。
         return EFFECT_REQUEST_PREFIX + effect.getCastId() + "_" + effect.getEffectId();
+    }
+
+    /** {@link #volumeAccess} 的回答。 */
+    public enum VolumeAccess {
+        /** 现在就能学。 */
+        LEARNABLE,
+        /** 全部式都会了。 */
+        KNOWN,
+        /** 缺前置卷。 */
+        PREREQUISITE,
+        /** 身体条件不够：经脉没开，或天生式未解锁。 */
+        BODY,
+        /** 没有宿主、宿主拒绝查询、卷不存在或模板不符。 */
+        UNAVAILABLE
     }
 
     public static final class LearningDeniedException extends IllegalArgumentException {

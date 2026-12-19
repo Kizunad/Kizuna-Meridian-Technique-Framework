@@ -66,6 +66,7 @@ message TechniqueVolume {
   repeated string prerequisite_volume_ids = 5; // 同书前置卷，无环；学会其中全部式才满足
   repeated ScrollDrop scroll_drops = 6; // 生存来源：哪些生物掉本卷卷轴；至多 16 项，实体不重复
   optional bool scroll_item = 7; // 缺省生成 <卷>_scroll 物品；false 时没有卷轴，也不能声明掉落
+  bool draw_pool = 8; // 可以被抽签抽到；缺省 false。剧情独占、手艺和天生的卷不标
 }
 // 生物被玩家杀死、且死者会本卷全部式时，按概率掉一份本卷卷轴；只加进该实体自带的掉落表。
 message ScrollDrop {

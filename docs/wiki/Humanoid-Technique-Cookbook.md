@@ -84,7 +84,7 @@ pa="$code/Kizuna-Players-Animation"
 ## 做过的人踩过的坑
 
 - **新测试类不登记就不会跑。** kz 报「过，N/N」时核对 N 有没有涨；云溪 P3 第一次全绿其实一条新用例都没跑。
-- **通用格挡只管头和躯干。** 一式要让对手的格挡稳定接住，把它的主副手伤害类型加进 `data/meridian/tags/damage_type/aim/torso.json`；不加时每击随机选点，落到四肢不算接住。
+- **通用格挡护头、躯干和手臂，不护腿。** 一式要让对手的格挡稳定接住，把它的主副手伤害类型加进 `data/meridian/tags/damage_type/aim/torso.json`；不加时每击随机选点，落到腿上不算接住。要绕开格挡的式瞄腿（`aim/legs`）。
 - **原版受击间隔是 10 刻。** 同一式对同一目标两拍间隔不到 10 刻的，第二拍会被吞掉，伤害类型要进 `data/minecraft/tags/damage_type/bypasses_cooldown.json`。用例只数受击入口的调用次数看不出来，要看第二拍有没有再掉血。
 - **读卷是整卷一起学。** 卷里有一式够不上条件，整卷都学不会、卷轴保留；要按式分开传，用 `TechniqueService.learn(实体, 式)` 逐式提交。
 - **测试玩家不会真的移动。** 位移由客户端模拟，GameTest 里的假玩家只能核对服务端给出的初速度（`getDeltaMovement`）；定距短移要查落脚，用例得自己在脚下铺地面。

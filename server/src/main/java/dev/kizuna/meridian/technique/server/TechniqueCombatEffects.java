@@ -43,7 +43,8 @@ final class TechniqueCombatEffects {
         localId(strike.getDedupGroup(), "weapon_strike.dedup_group");
         positive(strike.getDistance(), Unit.METER, MAX_DISTANCE, "weapon_strike.distance");
         double angle = positive(strike.getAngle(), Unit.DEGREE, FULL_CIRCLE, "weapon_strike.angle");
-        quantity(strike.getFacingOffset(), Unit.DEGREE, -HALF_CIRCLE, HALF_CIRCLE, "facing_offset");
+        double facing = quantity(strike.getFacingOffset(), Unit.DEGREE, -HALF_CIRCLE, HALF_CIRCLE, "facing_offset");
+        validateSide(strike, facing);
         positive(strike.getMultiplier(), Unit.RATIO, MAX_PEAK, "weapon_strike.multiplier");
         quantity(strike.getKnockback(), Unit.RATIO, 0, MAX_PEAK, "weapon_strike.knockback");
         double twoHand = positive(strike.getTwoHandMultiplier(), Unit.RATIO, MAX_PEAK, "two_hand_multiplier");
@@ -86,6 +87,17 @@ final class TechniqueCombatEffects {
         if (strike.hasInjuryOverride() && strike.getInjuryOverride() != InjuryKind.CUTTING
                 && strike.getInjuryOverride() != InjuryKind.BLUNT) {
             throw TechniqueErrors.invalid("injury_override", "未知致伤覆盖");
+        }
+    }
+
+    private static void validateSide(WeaponStrike strike, double facing) {
+        // 打身侧的式必须写明副手打哪一侧：漏写时副手剪辑往左挥、扇区却在右边，看着打一边、伤到另一边。
+        boolean side = facing != 0 && Math.abs(facing) != HALF_CIRCLE;
+        if (side && !strike.hasMirrorByHand()) {
+            throw TechniqueErrors.invalid("weapon_strike.mirror_by_hand", "打身侧的一击必须写明副手翻不翻到另一侧");
+        }
+        if (!side && strike.hasMirrorByHand()) {
+            throw TechniqueErrors.invalid("weapon_strike.mirror_by_hand", "只有打身侧的一击才写");
         }
     }
 

@@ -778,7 +778,7 @@ message WeaponStrike {
   StrikeShape shape = 1;
   Quantity distance = 2; // METER，(0, 1024]；出手距离，持兵器时判定另加选定手上兵器的长度（meridian_weapon_length 数据包）
   Quantity angle = 3; // DEGREE，扇形 (0, 360]；单体固定 60 度后备锥
-  Quantity facing_offset = 4; // DEGREE，[-180, 180]，相对打击时朝向
+  Quantity facing_offset = 4; // DEGREE，[-180, 180]，相对打击时朝向；正值向右，按右手持兵器写
   Quantity multiplier = 5; // RATIO，(0, 10]
   optional int32 maximum_targets = 6; // 本次打击上限，单体必须为 1
   optional int32 cast_target_limit = 7; // 整次施放不同目标共享上限，各次打击必须一致
@@ -817,6 +817,9 @@ message WeaponStrike {
   // 按式指定破盾的破法：持物所在类放行破盾（不是 NO_SHIELD_BREAK）时取这一项，不写取类上的。
   // 物品定破不破，式定怎么破。只有 break_shield=true 能写，只能是 BREAK_BEFORE_HIT 或 COOLDOWN_AFTER_BLOCK。
   optional ShieldInteraction shield_interaction = 36;
+  // 打身侧的一击（facing_offset 不是 0、±180）必须写，别的不能写。true：副手剪辑是主手的镜像，副手出招时扇区翻到另一侧；
+  // false：两只手的剪辑都往同一侧打，扇区不翻。惯用左手的人整段剪辑镜像，扇区由宿主另翻，和这一项无关。
+  optional bool mirror_by_hand = 37;
 }
 message WeaponBind {
   StatusBenefit caster = 1;

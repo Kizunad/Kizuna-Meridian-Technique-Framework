@@ -506,10 +506,16 @@ public class TechniqueStage6bTest {
         List<WeaponStrike> invalid = List.of(strike(Hit.LAST).toBuilder().clearCanTwoHand().build(),
                 strike(Hit.LAST).toBuilder().setCastTargetLimit(0).build(),
                 strike(Hit.LAST).toBuilder().setFacingOffset(quantity(Double.NaN, Unit.DEGREE)).build(),
+                strike(Hit.LAST).toBuilder().setFacingOffset(quantity(90, Unit.DEGREE)).build(),
+                strike(Hit.LAST).toBuilder().setMirrorByHand(true /* mirrorByHand */).build(),
                 strike(Hit.LAST).toBuilder().setShape(StrikeShape.SINGLE_TARGET).build(),
                 strike(Hit.LAST).toBuilder().setInjuryOverrideValue(-1).build());
         for (WeaponStrike strike : invalid) {
             assertThrows(IllegalArgumentException.class, () -> TechniqueCombatEffects.validateStrike(strike));
+        }
+        for (boolean mirrored : new boolean[] {true, false}) {
+            TechniqueCombatEffects.validateStrike(strike(Hit.LAST).toBuilder()
+                    .setFacingOffset(quantity(90, Unit.DEGREE)).setMirrorByHand(mirrored).build());
         }
         assertThrows(IllegalArgumentException.class, () -> TechniqueCombatEffects.validateBlocks(
                 blocks().toBuilder().clearBlockTags().build()));

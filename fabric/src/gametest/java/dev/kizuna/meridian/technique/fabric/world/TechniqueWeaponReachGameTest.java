@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.Item;
@@ -42,6 +43,8 @@ public final class TechniqueWeaponReachGameTest {
     private static final double OFF_AIM_DISTANCE = 2.5;
     private static final double OFF_AIM_DEGREES = 10;
     private static final double WALL_DISTANCE = 1.5;
+    private static final double SIDE_DISTANCE = 1.5;
+    private static final double SIDE_DEGREES = 90;
     private static final double SWORD_LENGTH = 1.0;
     private static final double SPEAR_LENGTH = 1.8;
     private static final double EXACT = 1e-9;
@@ -137,6 +140,49 @@ public final class TechniqueWeaponReachGameTest {
         strike(npc, target, Hand.MAIN_HAND);
         context.assertTrue(!hurt(target), "NPC 的打击被辅助瞄准吸到了目标");
         context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void sideStrikesLandWhereTheClipSwings(GameTestHelper context) {
+        // 向右打的式，八种情形：副手剪辑是镜像的，副手打左边；两手同向的，都打右边；惯用左手的整段镜像，再翻一次。
+        for (boolean mirrored : new boolean[] {true, false}) {
+            for (HumanoidArm mainArm : HumanoidArm.values()) {
+                for (Hand hand : new Hand[] {Hand.MAIN_HAND, Hand.OFF_HAND}) {
+                    boolean left = mainArm == HumanoidArm.LEFT;
+                    if (mirrored && hand == Hand.OFF_HAND) {
+                        left = !left;
+                    }
+                    Mob npc = context.spawnWithNoFreeWill(EntityTypes.VINDICATOR, BlockPos.containing(ORIGIN));
+                    npc.setNoAi(true /* noAi */);
+                    npc.setLeftHanded(mainArm == HumanoidArm.LEFT);
+                    npc.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
+                    npc.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.STICK));
+                    Vec3 at = context.absoluteVec(ORIGIN);
+                    npc.snapTo(at.x, at.y, at.z, FACING_SOUTH, 0);
+                    LivingEntity right = target(context, SIDE_DISTANCE, SIDE_DEGREES);
+                    LivingEntity other = target(context, SIDE_DISTANCE, -SIDE_DEGREES);
+                    var effects = new TechniqueWorldEffects(npc, () -> TechniqueWorldEffects.Policy.PLAYER_NO_BREAK,
+                            candidate -> candidate == right || candidate == other,
+                            (striker, source, strike) -> strike.run(), "minecraft");
+                    effects.strike(sideIntent(hand, mirrored));
+                    String which = "惯用手 " + mainArm + "，出招手 " + hand + "，镜像 " + mirrored;
+                    context.assertTrue(hurt(left ? other : right), "动作那一侧的人没挨打：" + which);
+                    context.assertTrue(!hurt(left ? right : other), "伤到了另一侧的人：" + which);
+                    npc.discard();
+                    right.discard();
+                    other.discard();
+                }
+            }
+        }
+        context.succeed();
+    }
+
+    private static EffectIntent sideIntent(Hand hand, boolean mirrored) {
+        var intent = intent(hand).toBuilder();
+        intent.getWeaponStrikeBuilder().getStrikeBuilder()
+                .setFacingOffset(quantity(SIDE_DEGREES, Unit.DEGREE))
+                .setMirrorByHand(mirrored);
+        return intent.build();
     }
 
     private static ServerPlayer player(GameTestHelper context, Item main, Item off) {

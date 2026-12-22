@@ -67,6 +67,7 @@
 | `note` | 动作在画面上是什么样，给 Gemini 写说明用 | 空 |
 | `targets` | 目标上限 | 1 |
 | `distance`、`angle`、`facing` | 打击扇区；`distance` 不写按式型距离中心 × 偏离，`angle` 不写按 pipeline.toml 的式型缺省；`facing` 90 打身侧、180 打身后 | 见左 |
+| `mirror` | 只有打身侧的式能写，缺省 true：副手剪辑是主手的镜像，副手出招打另一侧。两只手的剪辑都往同一侧打时写 false。对着 `_off` 剪辑的骨盆转角定，别猜 | true |
 | `knockback` | 击退倍率 | 0 |
 | `break_shield` | 破盾：被盾挡住后让盾冷却 2 秒。书里有一式写了，生成的兵器类就放行破盾（`COOLDOWN_AFTER_BLOCK`），否则不放行 | false |
 | `break_through` | 只配 `break_shield`：连盾带人的重手，先破盾（盾停 5 秒）、这一下照样打到人，生成 `shield_interaction: BREAK_BEFORE_HIT` 写在这一下上 | false |

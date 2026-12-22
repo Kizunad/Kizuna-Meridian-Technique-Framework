@@ -195,6 +195,23 @@ class GeneratorTest(unittest.TestCase):
         # Framework 扇区朝向 (-sin, cos)，enemy 的 right 取 x 负向：打身侧（facing 90）的目标要放在 +sin 那边，12-04 放反过。
         self.assertIn("enemy(test, player, Math.sin(radians) * reach", java)
 
+    def test_side_forms_say_which_side_the_off_hand_hits(self):
+        # 打身侧的式：副手缺省打另一侧，两手同侧的写 mirror = false；左右手各出一条用例。打身前的写 mirror 报错。
+        path = self.book / "demo_upper.card.toml"
+        catalog = self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb"
+        for line, flag, off in (("", "true", "-90"), ("\nmirror = false", "false", "90")):
+            path.write_text(VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\nfacing = 90' + line), encoding="utf-8")
+            self.assertEqual(tc.check_book(tc.load_book(self.book), self.rules), [])
+            self.gen()
+            text = catalog.read_text(encoding="utf-8")
+            self.assertEqual(text.count("mirror_by_hand"), 1)  # 打身前的横扫不写
+            self.assertIn(f"mirror_by_hand: {flag}", text)
+            java = next((self.repo / "fabric/src/gametest/java").rglob("DemoCardGameTest.java")).read_text(encoding="utf-8")
+            self.assertRegex(java, r'side\(test, PREFIX \+ "demo_thrust", 12, [\d.]+, 90, InteractionHand.MAIN_HAND\)')
+            self.assertRegex(java, rf'side\(test, PREFIX \+ "demo_thrust", 12, [\d.]+, {off}, InteractionHand.OFF_HAND\)')
+        path.write_text(VOLUME.replace('clip = "demo_a"', 'clip = "demo_a"\nmirror = false'), encoding="utf-8")
+        self.assertIn("才写 mirror", "\n".join(tc.check_book(tc.load_book(self.book), self.rules)))
+
     def test_effects_fields_off_writes_neither_and_master_proto_parses(self):
         # 开关 12-10 已打开；关掉时目录里仍不出现效果库的字段，Framework 主线的 proto 能解析。
         self.assertTrue(tc.effects_fields(self.rules))

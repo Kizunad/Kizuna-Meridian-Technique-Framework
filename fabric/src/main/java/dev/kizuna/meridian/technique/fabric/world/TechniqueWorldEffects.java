@@ -90,7 +90,7 @@ public final class TechniqueWorldEffects {
         InteractionHand hand = hand(effect);
         ItemStack stack = actor.getItemInHand(hand);
         WeaponStrikeIntent intent = effect.getWeaponStrike();
-        WeaponStrike strike = TechniqueWeaponLengths.extend(intent.getStrike(), stack);
+        WeaponStrike strike = TechniqueStrikeSides.resolve(intent.getStrike(), actor, hand);
         if (intent.hasBeginBind()) {
             beginBind(effect, strike, stack, hand);
             return;

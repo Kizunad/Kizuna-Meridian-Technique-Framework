@@ -47,7 +47,7 @@ FORM_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "dist
                "two_hand", "lunge", "body", "deviation", "ai", "follow_up", "note", "name_hint", "statuses", "strike_kind",
                "element", "tissue", "peaks",
                "arm", "knockback_kind", "lift_speed", "knockback_when_blocked", "penetration", "damage_type", "aim",
-               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing", "exploit"}
+               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing", "exploit", "mirror"}
 # 拳掌（limb_strike 分支，12-04）：书写 kind = "fist" 和书级 arm_rules，卷 family = "拳掌"；只认这些字段。
 FIST = "拳掌"
 FIST_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "lunge", "deviation",
@@ -152,11 +152,21 @@ class Form:
     shove: dict | None = None  # 站位结算：写了就这一下击退出 0（拳掌击退方式出 NONE），人由 shove 推拉绊换
     timing: dict | None = None  # 时机结算：截击等
     exploit: dict | None = None  # 接续结算：目标此刻身上有 when 里任一样，这一下多一层后果
+    mirror: bool = True  # 打身侧的式：副手剪辑是主手的镜像，副手打另一侧；两手的剪辑往同一侧打才写 false
 
     @property
     def moves(self):
         """这一下会由站位结算挪人（式本身的或接续里的）：击退要出 0，伤害类型进 no_knockback。"""
         return bool(self.shove or (self.exploit or {}).get("shove"))
+
+    @property
+    def side(self):
+        """打身侧：扇区不在正前也不在正后，左右手打的不一定是同一侧。"""
+        return abs(self.facing) not in (0, 180)
+
+    def facing_for(self, hand):
+        """惯用右手的人用这只手出这一式，扇区偏向哪边（同 TechniqueStrikeSides.resolve）。"""
+        return -self.facing if self.side and self.mirror and hand == "OFF_HAND" else self.facing
 
     @property
     def inner(self):
@@ -282,7 +292,7 @@ def load_volume(path):
                           raw.get("penetration"), raw.get("damage_type", ""), raw.get("aim", "torso"),
                           raw.get("interruptible", True), raw.get("twist"), data["family"] == FIST, raw.get("leg", ""),
                           raw.get("placement"), raw.get("strike_kind", ""), raw.get("break_through", False),
-                          raw.get("shove"), raw.get("timing"), raw.get("exploit")))
+                          raw.get("shove"), raw.get("timing"), raw.get("exploit"), raw.get("mirror", True)))
     sources = data.get("sources", [])
     for form in forms:
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
@@ -485,6 +495,8 @@ def check_book(book, rules):
             errors.append(f"{volume.id} 来源不足两条（orch 12-03：每卷至少两条）")
         for form in volume.forms:
             where = f"{volume.id}/{form.id}"
+            if "mirror" in form.extra and not form.side:
+                errors.append(f"{where}：只有打身侧的式（facing 不是 0、180）才写 mirror")
             spec = rules.table["types"].get(form.type)
             if spec is None:
                 errors.append(f"{where}：式型 {form.type} 不在式型表")
@@ -1222,6 +1234,7 @@ def definition(book, volume, form, clock, n, rules, text):
               f"      distance {{ value: {num(n.distance)} unit: METER }}",
               f"      angle {{ value: {num(n.angle)} unit: DEGREE }}",
               f"      facing_offset {{ value: {num(form.facing)} unit: DEGREE }}",
+              *([f"      mirror_by_hand: {'true' if form.mirror else 'false'}"] if form.side else []),
               f"      multiplier {{ value: {n.multiplier:.2f} unit: RATIO }}",
               f"      maximum_targets: {form.targets}", f"      cast_target_limit: {form.targets}",
               f"      knockback {{ value: {num(knockback)} unit: RATIO }}",
@@ -1739,9 +1752,9 @@ def settle_tests(book, form, clock, nums, hand, clocks):
     if form.shove:
         kind = form.shove["kind"]
         # 绊倒要打在有身体的人身上（牛没有功法身体，挂不上倒地），走 trip；其余站位打牛。
-        call = (f'trip(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, '
+        call = (f'trip(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing_for(hand))}, {armed}, '
                 f'InteractionHand.{hand})' if kind == "SHOVE_TRIP" else
-                f'shove(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, '
+                f'shove(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing_for(hand))}, {armed}, '
                 f'InteractionHand.{hand}, "{kind}")')
         tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
     public void {name}Settles{camel(kind.lower())}(GameTestHelper test) {{
@@ -1761,7 +1774,7 @@ def settle_tests(book, form, clock, nums, hand, clocks):
         caster_start, partner_start = (0, offset) if offset >= 0 else (-offset, 0)
         tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
     public void {name}Settles{camel(kind.lower())}(GameTestHelper test) {{
-        timing(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand},
+        timing(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing_for(hand))}, {armed}, InteractionHand.{hand},
                 PREFIX + "{other.id}", {'false' if other.limb else 'true'}, {caster_start}, {partner_start},
                 {'true' if kind == "INTERCEPT" else 'false'}, {num(punish)});
     }}
@@ -1774,7 +1787,7 @@ def settle_tests(book, form, clock, nums, hand, clocks):
         trip = "true" if (exploit.get("shove") or {}).get("kind") == "SHOVE_TRIP" else "false"
         tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
     public void {name}SettlesExploit(GameTestHelper test) {{
-        exploit(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand},
+        exploit(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing_for(hand))}, {armed}, InteractionHand.{hand},
                 "{exploit_condition(exploit['when'][0])}", {num(dose)}, "{group}", {trip});
     }}
 """)
@@ -1783,7 +1796,7 @@ def settle_tests(book, form, clock, nums, hand, clocks):
         group = placement["main"]
         tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
     public void {name}LandsOn{camel(group)}(GameTestHelper test) {{
-        lands(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing)}, {armed}, InteractionHand.{hand}, "{group}");
+        lands(test, PREFIX + "{form.id}", {hit}, {num(nums.distance)}, {num(form.facing_for(hand))}, {armed}, InteractionHand.{hand}, "{group}");
     }}
 """)
     return tests
@@ -1794,6 +1807,52 @@ def exploit_condition(when):
     if isinstance(when, str):
         return EXPLOIT_WHEN[when]
     return " ".join(["EXPLOIT_HAS_STATUS", when["status"], *([when["route"]] if "route" in when else [])])
+
+
+def side_tests(form, clock, nums):
+    """打身侧的兵器式：左右手各一条，两侧各站一个，伤到的只能是动作挥过去的那一侧。"""
+    if not form.side:
+        return []
+    name = camel(form.id)[0].lower() + camel(form.id)[1:]
+    return [f"""    @GameTest(maxTicks = TIMEOUT)
+    public void {name}{label}HitsTheSideItSwingsTo(GameTestHelper test) {{
+        side(test, PREFIX + "{form.id}", {clock.warmup // 50}, {num(nums.distance)}, {num(form.facing_for(hand))}, InteractionHand.{hand});
+    }}
+""" for label, hand in (("MainHand", "MAIN_HAND"), ("OffHand", "OFF_HAND"))]
+
+
+def side_helper(book, spec):
+    """打身侧用例的夹具方法；书里没有打身侧的兵器式就不出，生成结果不变。"""
+    if not any(f.side for v in book.volumes for f in v.forms if not f.limb and not f.inner):
+        return ""
+    return f"""    private static void side(GameTestHelper test, String id, int hit, double distance, double facing, InteractionHand hand) {{
+        // 兵器只在出招那只手上，两侧同样远各站一头牛：动作挥过去的那一侧挨一下，另一侧不挨。
+        var actor = StoryPlayer.join(test, UUID.randomUUID());
+        var player = actor.player();
+        YunxiGameTest.prepare(test, player);
+        YunxiPracticeBody.practitioner(player);
+        for (String volume : VOLUMES) {{
+            test.assertTrue(read(player, volume), "读不了 " + volume);
+        }}
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+        player.setItemInHand(hand, new ItemStack(Items.{spec.get("weapon", "IRON_SWORD")}));
+        double reach = Math.min(1.6, distance - 0.4);
+        double radians = Math.toRadians(facing);
+        var near = enemy(test, player, Math.sin(radians) * reach, Math.cos(radians) * reach);
+        var other = enemy(test, player, -Math.sin(radians) * reach, Math.cos(radians) * reach);
+        var result = cast(player, id);
+        test.assertTrue(result.hasBinding(), "施放未受理 " + id + " " + result);
+        test.startSequence().thenExecuteAfter(hit, () -> {{
+            try (actor) {{
+                TechniqueFabric.service().tick();
+                test.assertTrue(near.hits == 1, "动作那一侧的人没挨打 " + hand + " " + id);
+                test.assertTrue(other.hits == 0, "伤到了另一侧的人 " + hand + " " + id);
+            }}
+        }}).thenSucceed();
+    }}
+
+"""
 
 
 def settle_helpers(book, spec):
@@ -2238,16 +2297,17 @@ def gametest_story(book, clocks, nums, rules):
 """)
                 tests += settle_tests(book, form, c, n, "MAIN_HAND", clocks)
                 continue
+            hand = "OFF_HAND" if volume.order % 2 == 0 else "MAIN_HAND"
             rows.append(f'    private static final Form {const} = new Form(PREFIX + "{form.id}", "{volume.id}", '
                         f"{c.warmup // 50}, {n.multiplier:.2f}, {n.arm_watts}, {n.work_seconds}, {num(n.distance)}, "
-                        f"{num(form.facing)}, {6 if form.lunge else 0});")
-            hand = "OFF_HAND" if volume.order % 2 == 0 else "MAIN_HAND"
+                        f"{num(form.facing_for(hand))}, {6 if form.lunge else 0});")
             tests.append(f"""    @GameTest(maxTicks = TIMEOUT)
     public void {camel(form.id)[0].lower() + camel(form.id)[1:]}LandsOnTick{c.warmup // 50}(GameTestHelper test) {{
         strike(test, {const}, InteractionHand.{hand});
     }}
 """)
             tests += settle_tests(book, form, c, n, hand, clocks)
+            tests += side_tests(form, c, n)
     volumes = ", ".join(f'"{v.id}"' for v in book.volumes)
     # 内功卷学的门槛是本行经开着：读卷的用例先把各内功式的本行两经开了（兵器书为空表）。
     element_meridians = []
@@ -2539,7 +2599,7 @@ public final class {cls} {{
                 }}).thenSucceed();
     }}
 
-{settle_helpers(book, spec)}    private static boolean read(ServerPlayer player, String volume) {{
+{settle_helpers(book, spec)}{side_helper(book, spec)}    private static boolean read(ServerPlayer player, String volume) {{
         var hand = InteractionHand.MAIN_HAND;
         var scroll = new ItemStack(TechniqueScrollItems.scrolls().get(Identifier.parse(PREFIX + volume + "_scroll")));
         player.setItemInHand(hand, scroll);

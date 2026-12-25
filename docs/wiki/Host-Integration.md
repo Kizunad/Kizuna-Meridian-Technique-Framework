@@ -726,6 +726,19 @@ Framework 的 `handleActivity`；内容包只维护 `status_benefit.tissue`、�
 
 `TechniqueWorldItems.inspect` 返回两手实物与当前受缚手位 `bound_hand`。持物选手和固定出手侧的拳掌预检共用该事实。传送越界、换剑、取消、死亡、卸载和驱散会释放双方；自然抽回才写入施放者身体的施放身份及时刻。后式可声明 `after_bind_release_millis`，使实际承接与时间轴提示都取真实抽回窗口和普通收势窗口的交集。
 
+### 占手来源
+
+别的附属让一只手腾不出来（例如吊在吊臂带里）时，初始化期登记一次：
+
+```java
+TechniqueWeaponBinds.registerHeldHand(id, (entity, hand) -> /* 这只手此刻占着吗 */);
+```
+
+- 没有兵器牵制时，`bound_hand` 取自这里；任一来源说占着就算占着。
+- 被占的手不能选作出手侧，挥手、普攻和拉弓一起拦下，另一只手照常。
+- 来源只在服务端逻辑线程上被问；同一 `id` 重复登记抛 `IllegalStateException`。
+- `bound_hand` 只装得下一只手，两只都占着时报主手，登记方不要让一个人两只手都占着。
+
 ## 练招事实
 
 经验只认服务端结算出来的事实。宿主不判断能不能入账，只在结算点把事实交回功法服务，裁定、去重和计次都在功法库：

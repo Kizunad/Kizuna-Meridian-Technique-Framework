@@ -15,6 +15,7 @@ import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -31,6 +32,12 @@ public final class TechniqueWeaponBinds {
         Optional<Arm> inspect(LivingEntity entity, InteractionHand hand);
 
         void stagger(LivingEntity caster, long millis);
+    }
+
+    /** 占手来源：此刻这个实体的这只手是不是被占着、不能出招（例如吊在吊臂带里）。 */
+    @FunctionalInterface
+    public interface HeldHandSource {
+        boolean holds(LivingEntity entity, InteractionHand hand);
     }
 
     public record Arm(String partId, double coefficient) { }
@@ -55,6 +62,7 @@ public final class TechniqueWeaponBinds {
     private static final Map<LivingEntity, Link> links = new IdentityHashMap<>();
     private static final Set<Holder<MobEffect>> pairedEffects = new HashSet<>();
     private static final long MILLIS_PER_TICK = 50;
+    private static final HeldHands heldHands = new HeldHands();
     private static ArmHost arms;
 
     private TechniqueWeaponBinds() {
@@ -64,6 +72,16 @@ public final class TechniqueWeaponBinds {
     public static void register(ArmHost host) {
         // 伤害附属提供权威部位和出力。
         arms = host;
+    }
+
+    /**
+     * 登记一个占手来源，初始化期调用一次；同一 id 重复登记抛 {@link IllegalStateException}。
+     * 来源只在服务端逻辑线程上被问，每次起手检查、挥手、用物都可能问到，要答得快、不能改实体。
+     * 被占的手不能选作出手侧，也不能挥、不能用手里的兵器；另一只手照常。兵器牵制优先于这里的来源。
+     * 两只手同时被占时，起手检查只报主手，所以同一来源不要让一个人两只手都占着。
+     */
+    public static void registerHeldHand(Identifier id, HeldHandSource source) {
+        heldHands.register(id, source);
     }
 
     private static boolean weapon(ItemStack stack) {
@@ -158,10 +176,10 @@ public final class TechniqueWeaponBinds {
     }
 
     public static Hand boundHand(LivingEntity entity) {
-        // 只屏蔽参与牵制的手，另一手仍可持兵。
+        // 只屏蔽参与牵制的手，另一手仍可持兵；没有牵制时再问别的附属登记的来源，客户端不问。
         Link link = current(entity);
         if (link == null) {
-            return Hand.HAND_UNSPECIFIED;
+            return entity.level().isClientSide() ? Hand.HAND_UNSPECIFIED : heldHands.first(entity);
         }
         End end = endFor(link, entity);
         return end.hand() == InteractionHand.MAIN_HAND ? Hand.MAIN_HAND : Hand.OFF_HAND;
@@ -170,7 +188,8 @@ public final class TechniqueWeaponBinds {
     public static boolean locked(LivingEntity entity, InteractionHand hand) {
         // 原版普攻、挥手和功法世界结算读取同一手位。
         Hand selected = hand == InteractionHand.MAIN_HAND ? Hand.MAIN_HAND : Hand.OFF_HAND;
-        return boundHand(entity) == selected;
+        return boundHand(entity) == selected
+                || !entity.level().isClientSide() && heldHands.held(entity, hand);
     }
 
     private static End endFor(Link link, LivingEntity entity) {

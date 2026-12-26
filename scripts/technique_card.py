@@ -47,13 +47,13 @@ FORM_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "dist
                "two_hand", "lunge", "body", "deviation", "ai", "follow_up", "note", "name_hint", "statuses", "strike_kind",
                "element", "tissue", "peaks",
                "arm", "knockback_kind", "lift_speed", "knockback_when_blocked", "penetration", "damage_type", "aim",
-               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing", "exploit", "mirror"}
+               "interruptible", "twist", "leg", "placement", "break_through", "shove", "timing", "exploit", "mirror", "sound"}
 # 拳掌（limb_strike 分支，12-04）：书写 kind = "fist" 和书级 arm_rules，卷 family = "拳掌"；只认这些字段。
 FIST = "拳掌"
 FIST_FIELDS = {"id", "type", "role", "clip", "targets", "angle", "facing", "distance", "knockback", "lunge", "deviation",
                "ai", "follow_up", "note", "name_hint", "arm", "knockback_kind", "lift_speed", "knockback_when_blocked",
                "penetration", "damage_type", "aim", "interruptible", "twist", "leg", "placement", "body", "statuses",
-               "shove", "timing", "exploit"}
+               "shove", "timing", "exploit", "sound"}
 ARMS = ("FRONT_ARM", "REAR_ARM", "BOTH_ARMS")
 # 拳掌书里的腿法式（12-05）：族表 [family."拳掌".leg] 标了的式型写 leg（不写 arm），出 limb_strike 的 leg 分支，书要有 leg_rules。
 LEGS = ("FRONT_LEG", "REAR_LEG", "BOTH_LEGS")
@@ -75,6 +75,10 @@ EXPLOIT_MAX_DOSE = 3
 EXPLOIT_MAX_STAGGER = 5000
 # 书级音效：book.toml 写 sound = { volume, pitch, jitter } 就每式在出手那一刻放 <ns>:technique.<式>（内功在起式）。
 SOUND_FIELDS = {"volume", "pitch", "jitter"}
+# 式级音效：式写 sound = { event = "命名空间:事件", lead = 毫秒 }，比出手早 lead 毫秒起放（声音里头带起势的用）；盖过书级那一声。
+FORM_SOUND_FIELDS = {"event", "lead"}
+FORM_SOUND_DEFAULT = {"volume": 0.7, "pitch": 1, "jitter": 0.04}
+SOUND_EVENT = re.compile(r"[a-z0-9_.-]+:[a-z0-9_./-]+")
 # 落点（Technique b865ba4，proto Placement）：按出手时的俯仰落到部位组；main 必填，low、high 不写等于 main。
 PLACEMENT_GROUPS = ("head", "torso", "arms", "legs")
 PLACEMENT_FIELDS = ("main", "low", "high")
@@ -152,6 +156,7 @@ class Form:
     shove: dict | None = None  # 站位结算：写了就这一下击退出 0（拳掌击退方式出 NONE），人由 shove 推拉绊换
     timing: dict | None = None  # 时机结算：截击等
     exploit: dict | None = None  # 接续结算：目标此刻身上有 when 里任一样，这一下多一层后果
+    sound: dict | None = None  # 式级音效：{ event, lead }
     mirror: bool = True  # 打身侧的式：副手剪辑是主手的镜像，副手打另一侧；两手的剪辑往同一侧打才写 false
 
     @property
@@ -292,7 +297,7 @@ def load_volume(path):
                           raw.get("penetration"), raw.get("damage_type", ""), raw.get("aim", "torso"),
                           raw.get("interruptible", True), raw.get("twist"), data["family"] == FIST, raw.get("leg", ""),
                           raw.get("placement"), raw.get("strike_kind", ""), raw.get("break_through", False),
-                          raw.get("shove"), raw.get("timing"), raw.get("exploit"), raw.get("mirror", True)))
+                          raw.get("shove"), raw.get("timing"), raw.get("exploit"), raw.get("sound"), raw.get("mirror", True)))
     sources = data.get("sources", [])
     for form in forms:
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
@@ -576,22 +581,36 @@ def sound_event_ids(book):
 
 def sound_errors(book):
     """书级音效：三个数都要写；每式的 technique.<式> 事件要在 sounds.json 里登记。"""
+    errors = [f"{v.id}/{f.id}：sound 要写且只写 event（命名空间:事件）和 lead（非负、50 的倍数）" for v in book.volumes for f in v.forms
+              if f.sound is not None and not form_sound_valid(f.sound)]
     if book.sound is None:
-        return []
+        return errors
     if set(book.sound) != SOUND_FIELDS:
-        return [f"book.toml 的 sound 要写且只写 {sorted(SOUND_FIELDS)}"]
+        return errors + [f"book.toml 的 sound 要写且只写 {sorted(SOUND_FIELDS)}"]
     events = sound_event_ids(book)
-    return [f"{v.id}/{f.id}：sounds.json 没登记 technique.{f.id}" for v in book.volumes for f in v.forms
-            if f"technique.{f.id}" not in events]
+    return errors + [f"{v.id}/{f.id}：sounds.json 没登记 technique.{f.id}" for v in book.volumes for f in v.forms
+                     if f.sound is None and f"technique.{f.id}" not in events]
+
+
+def form_sound_valid(sound):
+    """式级音效两个字段都写对了。"""
+    return (set(sound) == FORM_SOUND_FIELDS and bool(SOUND_EVENT.fullmatch(str(sound["event"])))
+            and type(sound["lead"]) is int and sound["lead"] >= 0 and sound["lead"] % 50 == 0)
+
+
+def sound_at(form, at):
+    """声音起放的时刻：式级音效比出手早 lead 毫秒，最早从起手开始。"""
+    return max(0, at - form.sound["lead"]) if form.sound else at
 
 
 def sound_lines(book, form, at):
-    """书写了 sound 时，这一式在 at 毫秒放自己的声音事件。"""
-    if book.sound is None:
+    """这一式在 at 毫秒出手时放的声音：式写了 sound 用式的，书写了 sound 用 technique.<式>。"""
+    if book.sound is None and form.sound is None:
         return []
-    s = book.sound
-    return ["  effects {", f"    at_millis: {at}", "    sound {",
-            f'      sound_id: "{book.namespace}:technique.{form.id}" anchor: CASTER',
+    s = FORM_SOUND_DEFAULT if book.sound is None else book.sound
+    event = form.sound["event"] if form.sound else f"{book.namespace}:technique.{form.id}"
+    return ["  effects {", f"    at_millis: {sound_at(form, at)}", "    sound {",
+            f'      sound_id: "{event}" anchor: CASTER',
             f"      volume {{ value: {num(s['volume'])} unit: RATIO }} pitch {{ value: {num(s['pitch'])} unit: RATIO }} "
             f"pitch_jitter {{ value: {num(s['jitter'])} unit: RATIO }}", "    }", "  }"]
 
@@ -1220,13 +1239,18 @@ def definition(book, volume, form, clock, n, rules, text):
     lines.append("    at_millis: 0")
     lines.append(f'    presentation {{ id: "{book.presentation_namespace}:{form.clip}" duration: UNTIL_RECOVERY_END start_millis: 0 }}')
     lines.append("  }")
+    sound = sound_lines(book, form, clock.warmup)
+    early = sound_at(form, clock.warmup) < clock.strike_start  # 时间线按时刻排，早于上步的先写
+    if early:
+        lines += sound
     if form.lunge:
         direction = form.lunge.get("direction", "FORWARD")
         speed = form.lunge.get("speed", 6)
         lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
                      f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
-    lines += sound_lines(book, form, clock.warmup)
+    if not early:
+        lines += sound
     two_hand = form.two_hand is not None
     # 框架规矩：写了 shove 的打击击退须为 0，人由站位结算挪；no_knockback 标签收不击退的式和全部写了 shove 的式。
     knockback = 0 if form.moves else form.knockback
@@ -1355,13 +1379,18 @@ def limb_definition(book, volume, form, clock, n, rules, text):
     lines.append("  movement_speed_multiplier: 0.4")
     lines.append(f'  effects {{ at_millis: 0 presentation {{ id: "{book.presentation_namespace}:{form.clip}" '
                  "duration: UNTIL_RECOVERY_END start_millis: 0 } }")
+    sound = sound_lines(book, form, clock.warmup)
+    early = sound_at(form, clock.warmup) < clock.strike_start  # 时间线按时刻排，早于上步的先写
+    if early:
+        lines += sound
     if form.lunge:
         direction = form.lunge.get("direction", "FORWARD")
         speed = form.lunge.get("speed", 6)
         lines.append(f"  effects {{ at_millis: {clock.strike_start} impulse {{ direction: {direction} "
                      f"speed {{ value: {num(speed)} unit: METERS_PER_SECOND }} "
                      f"maximum_distance {{ value: {num(form.lunge['distance'])} unit: METER }} }} }}")
-    lines += sound_lines(book, form, clock.warmup)
+    if not early:
+        lines += sound
     # 写了 shove：击退方式 NONE、击退 0（框架规矩）；这一式也进 no_knockback 标签（见 limb_damage_files）。
     kind = "NONE" if form.moves else limb_knockback_kind(form)
     knockback = 0 if form.moves else form.knockback

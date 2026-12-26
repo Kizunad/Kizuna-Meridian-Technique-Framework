@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
+import dev.kizuna.meridian.sounds.MeridianSounds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope.Judgement;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BaseDamageSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BreakBlocksIntent;
@@ -39,7 +40,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -533,7 +533,7 @@ public final class TechniqueWorldEffects {
     private static void disableShield(LivingEntity target, long millis) {
         // 玩家冷却同步交给原版物品冷却器，其他生物至少停止当前格挡，并记下破到哪一刻给接续读。
         TechniqueExploitScope.shieldBroken(target, millis);
-        // 26.2 没有盾破实体事件，改由服务端在目标处播放同一盾破声，音量与音高取原事件的取值。
+        // 26.2 没有盾破实体事件，改由服务端在目标处播放盾碎声。
         if (target instanceof ServerPlayer player) {
             int ticks = (int) ((millis + MILLIS_PER_TICK - 1) / MILLIS_PER_TICK);
             player.getCooldowns().addCooldown(Items.SHIELD.getDefaultInstance(), ticks);
@@ -541,7 +541,7 @@ public final class TechniqueWorldEffects {
         target.releaseUsingItem();
         float pitch = SHIELD_BREAK_PITCH + target.level().getRandom().nextFloat() * SHIELD_BREAK_PITCH_SPREAD;
         target.level().playSound(null /* except */, target.getX(), target.getY(), target.getZ(),
-                SoundEvents.SHIELD_BREAK, target.getSoundSource(), SHIELD_BREAK_VOLUME, pitch);
+                MeridianSounds.get("hit.shield.break"), target.getSoundSource(), SHIELD_BREAK_VOLUME, pitch);
     }
 
     private void consume(ItemStack stack, InteractionHand hand, WeaponStrikeIntent intent,

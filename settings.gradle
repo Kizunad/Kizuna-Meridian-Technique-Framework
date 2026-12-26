@@ -12,6 +12,8 @@ apply from: new File(rootDir.parentFile, 'Kizuna-Meridian-Mod-Framework/scripts/
 rootProject.name = 'kizuna-meridian-technique-framework'
 include 'shared', 'server', 'fabric'
 
+// 通用音效库：声音事件按坐标引用。
+kizunaWorkspace.includeSource('sounds', ['': 'dev.kizuna.meridian.sounds:kizuna-meridian-sounds'])
 // 两端复用相邻框架的协议，服务端只链接其纯 Java 实现。
 kizunaWorkspace.includeSource('framework', [client: 'local.meridian:client', server: 'local.meridian:server'])
 // 客户端验收读取真实图标格位与说明；正式功法库不链接界面框架。

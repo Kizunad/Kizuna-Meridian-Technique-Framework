@@ -11,7 +11,7 @@ statuses {
     presentation {
       particle_id: "minecraft:electric_spark"
       particle_count: 6
-      sound { sound_id: "minecraft:block.amethyst_cluster.hit" pitch { value: 1.4 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:status.acupoint.seal" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     immobilize: true
@@ -30,7 +30,7 @@ statuses {
     presentation {
       particle_id: "minecraft:dripping_honey"
       particle_count: 4
-      sound { sound_id: "minecraft:block.honey_block.slide" pitch { value: 0.8 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:status.slow" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     movement_speed_multiplier: 0.6
@@ -48,7 +48,7 @@ statuses {
     presentation {
       particle_id: "minecraft:snowflake"
       particle_count: 12
-      sound { sound_id: "minecraft:entity.player.hurt_freeze" pitch { value: 1 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:qi.element.ice" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     immobilize: true
@@ -68,7 +68,7 @@ statuses {
     presentation {
       particle_id: "minecraft:sneeze"
       particle_count: 6
-      sound { sound_id: "minecraft:entity.puffer_fish.sting" pitch { value: 1.2 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:status.poison" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     damage_over_time { damage_type_id: "meridian_technique:poison" damage_hp: 0.5 }
@@ -89,7 +89,7 @@ statuses {
     presentation {
       particle_id: "minecraft:damage_indicator"
       particle_count: 3
-      sound { sound_id: "minecraft:entity.warden.heartbeat" pitch { value: 0.9 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:qi.deviation" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     attributes { attribute_id: "minecraft:attack_damage" amount: -0.1 operation: ADD_MULTIPLIED_TOTAL }
@@ -117,7 +117,7 @@ statuses {
     presentation {
       particle_id: "minecraft:falling_spore_blossom"
       particle_count: 4
-      sound { sound_id: "minecraft:block.sculk_vein.place" pitch { value: 1.3 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:status.poison.slow" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     damage_over_time { damage_type_id: "meridian_technique:slow_poison" damage_hp: 0.25 spares_last_hp: true }
@@ -143,7 +143,7 @@ statuses {
       particle_id: "meridian_technique:daze_stars"
       particle_count: 5
       height: 1
-      sound { sound_id: "minecraft:block.bell.use" pitch { value: 1.7 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:status.dazed" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     max_stacks: 1
@@ -163,7 +163,7 @@ statuses {
       particle_count: 4
       height: 0.8
       forward: 0.75
-      sound { sound_id: "minecraft:entity.player.hurt_drown" pitch { value: 1.1 unit: RATIO } anchor: TARGET }
+      sound { sound_id: "meridian_sounds:body.pant" pitch { value: 1 unit: RATIO } anchor: TARGET }
     }
     harmful: true
     max_stacks: 1

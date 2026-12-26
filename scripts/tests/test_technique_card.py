@@ -378,6 +378,32 @@ class GeneratorTest(unittest.TestCase):
             self.assertEqual(played[0]["at_millis"], [str(clocks[form].warmup)])
             self.assertEqual(played[0]["sound"][0]["sound_id"], [f"demo:technique.{form}"])
 
+    def test_form_sound_starts_before_the_strike(self):
+        # 式级音效：带命名空间的事件比出手早 lead 毫秒起放，最早从起手开始；没写的式照旧没有声音。
+        def write(sound):
+            card = VOLUME.replace('id = "demo_thrust"\n', f'id = "demo_thrust"\nsound = {sound}\n')
+            self.assertNotEqual(card, VOLUME)
+            (self.book / "demo_upper.card.toml").write_text(card, encoding="utf-8")
+            return "\n".join(tc.check_book(tc.load_book(self.book), self.rules))
+
+        self.assertIn("sound 要写且只写", write('{ event = "other:form.thrust" }'))
+        self.assertIn("sound 要写且只写", write('{ event = "form.thrust", lead = 100 }'))
+        self.assertIn("sound 要写且只写", write('{ event = "other:form.thrust", lead = 30 }'))
+        for lead in (100, 60000):
+            self.assertEqual(write(f'{{ event = "other:form.thrust", lead = {lead} }}'), "")
+            _, _, clocks, _ = self.gen()
+            catalog = parse((self.repo / "fabric/src/main/resources/data/demo/demo_sword.txtpb").read_text(encoding="utf-8"))
+            for definition in catalog["definitions"]:
+                form = definition["id"][0].split(":", 1)[1]
+                played = [e for e in definition["effects"] if "sound" in e]
+                times = [int(e["at_millis"][0]) for e in definition["effects"]]
+                self.assertEqual(times, sorted(times))
+                if form != "demo_thrust":
+                    self.assertEqual(played, [])
+                    continue
+                self.assertEqual(played[0]["at_millis"], [str(max(0, clocks[form].warmup - lead))])
+                self.assertEqual(played[0]["sound"][0]["sound_id"], ["other:form.thrust"])
+
     def test_shove_and_timing_settle_with_zero_knockback(self):
         # 站位、时机结算（hammer_hook、kaishan_push 等原先手改的）：式卡 shove、timing 出到打击块，写了 shove 击退出 0。
         def write(extra):

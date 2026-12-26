@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.technique.fabric.client;
 
+import dev.kizuna.meridian.sounds.MeridianSounds;
 import dev.kizuna.meridian.technique.server.TechniqueScrollCatalog;
 import dev.kizuna.meridian.technique.server.TechniqueScrollText;
 import java.util.List;
@@ -7,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvents;
 
 /** 合卷后的研习完成横幅：研习有成、卷名、一句完成语，交给共用的 {@link ScreenBanner} 放。 */
 final class TechniqueStudyToast {
@@ -17,11 +17,11 @@ final class TechniqueStudyToast {
     private static final float PAGE_TURN_VOLUME = 0.7F;
     private static final float PAGE_TURN_PITCH = 1.0F;
     private static final float RESONANCE_VOLUME = 0.65F;
-    private static final float RESONANCE_PITCH = 1.15F;
-    /** 翻书声加一声附魔台的轻响。 */
+    private static final float RESONANCE_PITCH = 1.0F;
+    /** 翻书声加三声渐高的清音。 */
     private static final List<ScreenBanner.Cue> CUES = List.of(
-            new ScreenBanner.Cue(SoundEvents.BOOK_PAGE_TURN, PAGE_TURN_VOLUME, PAGE_TURN_PITCH),
-            new ScreenBanner.Cue(SoundEvents.ENCHANTMENT_TABLE_USE, RESONANCE_VOLUME, RESONANCE_PITCH));
+            new ScreenBanner.Cue(MeridianSounds.get("ui.page.turn"), PAGE_TURN_VOLUME, PAGE_TURN_PITCH),
+            new ScreenBanner.Cue(MeridianSounds.get("ui.study.done"), RESONANCE_VOLUME, RESONANCE_PITCH));
 
     private TechniqueStudyToast() {
         // 横幅状态只存在客户端，不参与学习结果。

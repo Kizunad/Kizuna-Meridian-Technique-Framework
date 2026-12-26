@@ -222,19 +222,23 @@ public final class TechniqueRegistry {
         // 腿击、肢击要所属书声明对应的肢体规则；肢体书忽略手持物品，所以不能再声明持物规则。
         boolean legs = TechniqueLimbStrikes.usesLegs(definition);
         boolean arms = TechniqueLimbStrikes.usesArms(definition);
-        if (!legs && !arms) {
+        boolean head = TechniqueLimbStrikes.usesHead(definition);
+        if (!legs && !arms && !head) {
             return;
         }
         TechniqueBook book = bookOf(reference).orElseThrow(
-                () -> TechniqueErrors.invalid(definition.getId(), "腿击或拳掌打击没有所属书"));
+                () -> TechniqueErrors.invalid(definition.getId(), "腿击、拳掌、咬或顶撞没有所属书"));
         if (legs && !book.hasLegRules()) {
             throw TechniqueErrors.invalid(definition.getId(), "腿击效果必须归属于声明腿法规则的书");
         }
         if (arms && !book.hasArmRules()) {
             throw TechniqueErrors.invalid(definition.getId(), "拳掌打击必须归属于声明拳掌规则的书");
         }
+        if (head && !book.hasHeadRules()) {
+            throw TechniqueErrors.invalid(definition.getId(), "咬、顶撞必须归属于声明 head_rules 的书");
+        }
         if (book.hasHeldItemRules()) {
-            throw TechniqueErrors.invalid(definition.getId(), "腿法书和拳掌书不能声明持物规则");
+            throw TechniqueErrors.invalid(definition.getId(), "腿法、拳掌、咬和顶撞的书不能声明持物规则");
         }
     }
 

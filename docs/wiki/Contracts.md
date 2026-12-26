@@ -342,7 +342,8 @@ Framework 的标签是开放字符串，没有标签注册或模板枚举 API。
 腿击不能用 `LIFT` 击退，掀起须改用 `limb_strike`。
 
 `TechniqueEffect.limb_strike=25`（`LimbStrike`）是拳掌与腿共用的打击。1–14 号字段与 `LegStrike` 同号、同名、同类型，
-其中 `leg=8` 与新的 `arm=15`（`ArmSelection` 的 `FRONT_ARM/REAR_ARM/BOTH_ARMS`）同在 `oneof limb` 里，必须二选一。
+其中 `leg=8` 与新的 `arm=15`（`ArmSelection` 的 `FRONT_ARM/REAR_ARM/BOTH_ARMS`）、`head=28`（`HeadSelection` 的 `HEAD_BITE/HEAD_BUTT`，咬和顶撞）
+同在 `oneof limb` 里，必须三选一。
 `LegKnockbackKind.LIFT=6` 只给肢击用，须另填 `lift_speed=16`（`METERS_PER_SECOND`，正值），水平击退大小可为 0；
 其他击退方式不能填 `lift_speed`。其余约束与腿击相同：单体/扇形、显式朝向、盾规则、`dedup_group`、
 同组每个目标只命中一次、全部肢击共享 `cast_target_limit`、只有最后一段写 `last_strike=true`。
@@ -365,8 +366,12 @@ Framework 的标签是开放字符串，没有标签注册或模板枚举 API。
 显式的 `require_grounded`（true 或 false）和正的 `base_damage`（`DAMAGE_POINT`）。出腿的肢击仍要求书级 `leg_rules`。
 拳掌书和腿法书都不能声明 `held_item_rules`。书写了 `require_grounded=true` 时，拳掌起手的着地条件和腿法相同，拒绝码也是 `NOT_GROUNDED`，
 只出拳掌的式玩家文本为「要站在地上才能出拳」；同时出腿的式用腿法文本。拒绝不扣费。
+
+咬、顶撞（`head`）要求所属书声明 `TechniqueBook.head_rules=13`（`HeadRules`）：显式的 `require_grounded` 和正的 `base_damage`，
+同样不能声明 `held_item_rules`。头上出力和手无关：两手被绑、拿着东西都不影响。不着地的拒绝码也是 `NOT_GROUNDED`，文本为「要站在地上才能使这一式」。
+起手存进 `ActiveCast.head_rules=38`，意图用 `LimbStrikeIntent.head_rules=5` 携带。出力的肌肉由伤害类型登记决定，功法库不解释。
 `ActiveCast.arm_rules=31` 在起手时保存书级拳掌规则，`EffectIntent.limb_strike=24`（`LimbStrikeIntent`）
-携带打击、`hit_sounds=3`，以及出力肢对应的一份书级规则（`leg_rules=2` 或 `arm_rules=4`，不能两份都带），不带手位。
+携带打击、`hit_sounds=3`，以及出力肢对应的一份书级规则（`leg_rules=2`、`arm_rules=4` 或 `head_rules=5`，只能带一份），不带手位。
 
 出腿、出拳掌、擒摔的功法里，方向为 `UP` 的冲量当作蹬地起跳：到期那一刻施放者不站在地上（未着地、水中、攀爬、骑乘、滑翔）就不交付这一条，同刻的水平冲量照常交付，免得半空里再跳一次。站在地上时照旧。别的功法（兵器、射击等）的 `UP` 冲量不受这条限制。
 

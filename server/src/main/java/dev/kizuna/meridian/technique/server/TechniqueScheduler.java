@@ -472,17 +472,17 @@ public final class TechniqueScheduler {
 
     private static LimbStrikeIntent limbStrike(ActiveCast active, LimbStrike strike,
                                                List<SoundCue> hitSounds) {
-        // 肢击按出力肢带上起手保存的书级规则：出拳掌带拳掌规则，出腿带鞋规则；倍率乘上起手锁定的等级倍率。
+        // 肢击按出力肢带上起手保存的书级规则：出拳掌带拳掌规则，咬、顶撞带头上的规则，出腿带鞋规则；倍率乘上起手锁定的等级倍率。
         LimbStrike leveled = strike.toBuilder()
                 .setMultiplier(TechniquePractice.scaled(strike.getMultiplier(), active))
                 .build();
         LimbStrikeIntent.Builder intent = LimbStrikeIntent.newBuilder()
                 .setStrike(leveled)
                 .addAllHitSounds(hitSounds);
-        if (strike.getLimbCase() == LimbStrike.LimbCase.ARM) {
-            intent.setArmRules(active.getArmRules());
-        } else {
-            intent.setLegRules(active.getLegRules());
+        switch (strike.getLimbCase()) {
+            case ARM -> intent.setArmRules(active.getArmRules());
+            case HEAD -> intent.setHeadRules(active.getHeadRules());
+            default -> intent.setLegRules(active.getLegRules());
         }
         return intent.build();
     }

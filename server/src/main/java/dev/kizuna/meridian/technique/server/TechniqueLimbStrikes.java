@@ -2,6 +2,7 @@ package dev.kizuna.meridian.technique.server;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ArmSelection;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeadSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegKnockbackKind;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegSelection;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LegStrike;
@@ -31,7 +32,7 @@ import static dev.kizuna.meridian.technique.server.TechniqueValues.localId;
 import static dev.kizuna.meridian.technique.server.TechniqueValues.positive;
 import static dev.kizuna.meridian.technique.server.TechniqueValues.quantity;
 
-/** 拳掌与腿的打击参数、腿击换算和整式约束，不读取世界实体。 */
+/** 拳掌、腿、咬和顶撞的打击参数、腿击换算和整式约束，不读取世界实体。 */
 public final class TechniqueLimbStrikes {
     private static final int MAX_TARGETS = 128;
     private static final double FULL_CIRCLE = 360;
@@ -155,13 +156,15 @@ public final class TechniqueLimbStrikes {
         // 意图只带出力肢对应的那份书级规则，命中声音都在目标处播放。
         LimbStrike strike = intent.getStrike();
         validate(strike);
-        if (intent.hasArmRules() && intent.hasLegRules()) {
+        long carried = Stream.of(intent.hasArmRules(), intent.hasLegRules(), intent.hasHeadRules())
+                .filter(present -> present).count();
+        if (carried > 1) {
             throw TechniqueErrors.invalid("limb_strike", "肢击只能携带出力肢对应的书级规则");
         }
-        if (strike.getLimbCase() == LimbStrike.LimbCase.ARM) {
-            TechniqueArmRules.validate(intent.getArmRules());
-        } else {
-            TechniqueLegRules.validate(intent.getLegRules());
+        switch (strike.getLimbCase()) {
+            case ARM -> TechniqueArmRules.validate(intent.getArmRules());
+            case HEAD -> TechniqueHeadRules.validate(intent.getHeadRules());
+            default -> TechniqueLegRules.validate(intent.getLegRules());
         }
         for (SoundCue cue : intent.getHitSoundsList()) {
             TechniqueSoundCues.validateAnchor(cue, SoundAnchor.TARGET, "limb_strike.hit_sounds");
@@ -169,10 +172,11 @@ public final class TechniqueLimbStrikes {
     }
 
     private static void validateLimb(LimbStrike strike) {
-        // 出力肢在拳掌和腿之间二选一，取值必须是已知的前、后或双侧。
+        // 出力肢在拳掌、腿、头之间三选一，取值必须是已知的。
         boolean known = switch (strike.getLimbCase()) {
             case LEG -> strike.getLegValue() > 0 && strike.getLeg() != LegSelection.UNRECOGNIZED;
             case ARM -> strike.getArmValue() > 0 && strike.getArm() != ArmSelection.UNRECOGNIZED;
+            case HEAD -> strike.getHeadValue() > 0 && strike.getHead() != HeadSelection.UNRECOGNIZED;
             case LIMB_NOT_SET -> false;
         };
         if (!known) {
@@ -247,6 +251,11 @@ public final class TechniqueLimbStrikes {
         // 出拳掌的肢击和擒、摔都按书级拳掌规则结算。
         return strikes(definition).anyMatch(strike -> strike.getLimbCase() == LimbStrike.LimbCase.ARM)
                 || TechniqueGrapples.usesGrapple(definition);
+    }
+
+    static boolean usesHead(TechniqueDefinition definition) {
+        // 咬、顶撞按书级 head_rules 结算。
+        return strikes(definition).anyMatch(strike -> strike.getLimbCase() == LimbStrike.LimbCase.HEAD);
     }
 
     static boolean usesLegs(TechniqueDefinition definition) {

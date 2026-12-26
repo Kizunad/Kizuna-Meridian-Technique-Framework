@@ -216,6 +216,48 @@ public final class TechniqueLimbStrikeTest {
     }
 
     @Test
+    public void headStrikeCarriesItsOwnBookRulesAndIgnoresBoundHands() {
+        // 咬：书要声明 head_rules；意图只带这一份；两手被占着也照样咬得出；不着地时给自己的说法。
+        LimbStrike bite = armStrike().toBuilder().setHead(HeadSelection.HEAD_BITE).build();
+        TechniqueLimbStrikes.validate(bite);
+        TechniqueLimbStrikes.validate(bite.toBuilder().setHead(HeadSelection.HEAD_BUTT).build());
+        assertInvalid(bite.toBuilder().setHead(HeadSelection.HEAD_SELECTION_UNSPECIFIED).build());
+        HeadRules rules = HeadRules.newBuilder().setRequireGrounded(true /* requireGrounded */)
+                .setBaseDamage(quantity(BASE_DAMAGE, Unit.DAMAGE_POINT)).build();
+        assertThrows(IllegalArgumentException.class,
+                () -> TechniqueHeadRules.validate(rules.toBuilder().clearRequireGrounded().build()));
+        assertThrows(IllegalArgumentException.class, () -> TechniqueHeadRules.validate(
+                rules.toBuilder().setBaseDamage(quantity(0, Unit.DAMAGE_POINT)).build()));
+        TechniqueDefinition definition = definition().toBuilder().setId(ARM_ID)
+                .addEffects(TechniqueEffect.newBuilder().setAtMillis(0).setLimbStrike(bite)).build();
+        TechniqueBook book = armBook().toBuilder().clearArmRules().setHeadRules(rules).build();
+        assertLoadFails(armCatalog(definition, armBook()));
+        assertLoadFails(armCatalog(definition, book.toBuilder().setHeldItemRules(HeldTechniqueFixtures.rules()).build()));
+        for (Hand bound : List.of(Hand.MAIN_HAND, Hand.OFF_HAND)) {
+            assertFalse(TechniqueHeldItems.needsBoundHand(definition, HeldItems.newBuilder().setBoundHand(bound).build()));
+        }
+        TechniqueRegistry registry = TechniqueRegistry.load(addons(), List.of(armCatalog(definition, book)));
+        BodySnapshot prepared = withProgress(body(Shape.TENDRIL), progress(definition));
+        MemoryHost host = new MemoryHost(prepared);
+        new TechniqueCasting(registry).cast(host, request(definition, prepared, "bite"));
+        ActiveCast active = TechniqueState.read(host.current()).getActiveCast();
+        assertEquals(rules, active.getHeadRules());
+        assertFalse(active.hasArmRules() || active.hasLegRules());
+        EffectIntent intent = TechniqueScheduler.effectsAt(definition, active, 0).get(0);
+        assertEquals(rules, intent.getLimbStrike().getHeadRules());
+        TechniqueProtocol.validateEffect(intent);
+        assertThrows(IllegalArgumentException.class, () -> TechniqueProtocol.validateEffect(intent.toBuilder()
+                .setLimbStrike(intent.getLimbStrike().toBuilder().setArmRules(armRules())).build()));
+
+        MemoryHost airborne = new MemoryHost(prepared);
+        airborne.inspectFacts = TechniqueInspection.defaults().toBuilder().setGrounded(false /* grounded */).build();
+        CastOutcome refused = new TechniqueCasting(registry).cast(airborne, request(definition, prepared, "air"));
+        assertEquals(TechniqueFailure.NOT_GROUNDED, refused.getFailure());
+        assertEquals("要站在地上才能使这一式", refused.getReason());
+        assertEquals(0, airborne.activitySubmissions);
+    }
+
+    @Test
     public void armCastOffGroundUsesFistReasonAndPaysNothing() {
         // 不着地时出拳返回 NOT_GROUNDED 和出拳的说法，不扣费也不写活动。
         TechniqueDefinition definition = armDefinition();

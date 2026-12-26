@@ -485,6 +485,7 @@ GameTest 覆盖表现 START/STOP 和冲量下发，正式源码不提供任何�
 肢击效果（`EffectIntent.limb_strike`）按腿击同一张表执行，另有几处不同：
 
 - 出力肢由 `LimbStrike.leg` 或 `arm` 给出；出拳掌时剂量用意图里 `ArmRules.base_damage`，不读手持物品，也不加护甲项。
+- 咬、顶撞（`LimbStrike.head`）的剂量用意图里 `HeadRules.base_damage`，不读手持物品，宿主不挥手。
 - `LIFT` 击退给目标一个 `lift_speed` 的竖直速度，水平分量按 `knockback` 执行，可为 0。
 - 拳掌没有鞋耐久结算；出腿的肢击照腿击结算。
 - 目标筛选用 `TechniqueStrikeTargets.select(LimbStrike, …)`，去重和整式预算与腿击相同。

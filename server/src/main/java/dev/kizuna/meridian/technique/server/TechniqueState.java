@@ -255,6 +255,9 @@ public final class TechniqueState {
         if (active.hasArmRules()) {
             TechniqueArmRules.validate(active.getArmRules());
         }
+        if (active.hasHeadRules()) {
+            TechniqueHeadRules.validate(active.getHeadRules());
+        }
         if (active.getLockTarget() != active.hasTargetLockDistance()) {
             throw TechniqueErrors.invalid("active_cast.target_lock_distance", "锁定与搜索距离必须同时保存");
         }

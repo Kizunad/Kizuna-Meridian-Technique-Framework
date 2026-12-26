@@ -138,8 +138,9 @@ public final class TechniqueCasting {
         }
         LegRules legRules = book.map(TechniqueBook::getLegRules).orElse(LegRules.getDefaultInstance());
         ArmRules armRules = book.map(TechniqueBook::getArmRules).orElse(ArmRules.getDefaultInstance());
+        HeadRules headRules = book.map(TechniqueBook::getHeadRules).orElse(HeadRules.getDefaultInstance());
         var entry = new TechniqueActivities.Entry(entryPlan.clipStartMillis(), entryPlan.blockedEventId(),
-                heldRules, legRules, armRules);
+                heldRules, legRules, armRules, headRules);
         return new TechniqueActivities.CastBinding(result.getBinding(), hand, entry);
     }
 
@@ -187,10 +188,11 @@ public final class TechniqueCasting {
     }
 
     private void validateGroundConditions(TechniqueDefinition definition, TechniqueHost.Inspection inspection) {
-        // 腿法和拳掌在绑定和扣费前读取同一次 inspect 的移动事实，失败只返回着地原因。
+        // 腿法、拳掌、咬和顶撞在绑定和扣费前读取同一次 inspect 的移动事实，失败只返回着地原因。
         boolean legs = TechniqueLimbStrikes.usesLegs(definition);
         boolean arms = TechniqueLimbStrikes.usesArms(definition);
-        if (!legs && !arms) {
+        boolean head = TechniqueLimbStrikes.usesHead(definition);
+        if (!legs && !arms && !head) {
             return;
         }
         TechniqueBook book = registry.bookOf(TechniqueRegistry.reference(definition))
@@ -203,6 +205,9 @@ public final class TechniqueCasting {
         }
         if (arms && book.getArmRules().getRequireGrounded()) {
             throw TechniqueErrors.rejected(NOT_GROUNDED, TechniqueErrors.ARMS_NOT_GROUNDED);
+        }
+        if (head && book.getHeadRules().getRequireGrounded()) {
+            throw TechniqueErrors.rejected(NOT_GROUNDED, TechniqueErrors.HEAD_NOT_GROUNDED);
         }
     }
 
@@ -499,8 +504,9 @@ public final class TechniqueCasting {
     }
 
     private static boolean usesLimbs(TechniqueDefinition definition) {
-        // 和起手的着地条件用同一个范围：出腿、出拳掌、擒摔。
-        return TechniqueLimbStrikes.usesLegs(definition) || TechniqueLimbStrikes.usesArms(definition);
+        // 和起手的着地条件用同一个范围：出腿、出拳掌、擒摔、咬和顶撞。
+        return TechniqueLimbStrikes.usesLegs(definition) || TechniqueLimbStrikes.usesArms(definition)
+                || TechniqueLimbStrikes.usesHead(definition);
     }
 
     public AdvanceResult interruptByStagger(TechniqueHost host, long previousMillis) {

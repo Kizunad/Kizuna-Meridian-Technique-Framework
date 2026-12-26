@@ -59,15 +59,15 @@ final class TechniqueActivities {
     }
 
     record Entry(long clipStart, String blockedAttackEventId, HeldItemRules heldRules,
-                 LegRules legRules, ArmRules armRules) {
+                 LegRules legRules, ArmRules armRules, HeadRules headRules) {
         Entry(long clipStart, HeldItemRules heldRules) {
-            // 不含肢体打击的起手不带腿法和拳掌规则。
-            this(clipStart, "", heldRules, LegRules.getDefaultInstance(), ArmRules.getDefaultInstance());
+            // 不含肢体打击的起手不带腿法、拳掌、咬和顶撞的规则。
+            this(clipStart, heldRules, LegRules.getDefaultInstance(), ArmRules.getDefaultInstance());
         }
 
         Entry(long clipStart, HeldItemRules heldRules, LegRules legRules, ArmRules armRules) {
-            // 兼容不消费阻挡事实的普通起手。
-            this(clipStart, "", heldRules, legRules, armRules);
+            // 兼容不消费阻挡事实、不用头出力的普通起手。
+            this(clipStart, "", heldRules, legRules, armRules, HeadRules.getDefaultInstance());
         }
     }
 
@@ -349,6 +349,9 @@ final class TechniqueActivities {
         }
         if (TechniqueLimbStrikes.usesArms(definition)) {
             active.setArmRules(entry.armRules());
+        }
+        if (TechniqueLimbStrikes.usesHead(definition)) {
+            active.setHeadRules(entry.headRules());
         }
         if (definition.hasLockTarget()) {
             active.setLockTarget(definition.getLockTarget());

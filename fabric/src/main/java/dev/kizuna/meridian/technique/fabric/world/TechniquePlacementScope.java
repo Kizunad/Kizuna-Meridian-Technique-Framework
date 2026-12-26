@@ -116,6 +116,10 @@ public final class TechniquePlacementScope {
 
     /** 伤害附属挑部位前问：这一下是不是落在某一组。只认同一个目标、同一个来源对象。 */
     public static Optional<String> aimedGroup(LivingEntity target, DamageSource source) {
+        // 自己有分部位碰撞箱的目标，打中哪个箱就是哪一组，不看式写的落点。
+        if (target instanceof PartHitTarget parts) {
+            return parts.hitGroup(source);
+        }
         if (LANDING.isBound()) {
             Landing landing = LANDING.get();
             if (landing.target() == target && landing.source() == source) {

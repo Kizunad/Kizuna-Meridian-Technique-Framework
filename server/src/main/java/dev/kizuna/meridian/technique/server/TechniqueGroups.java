@@ -60,6 +60,9 @@ final class TechniqueGroups {
                 if (book.hasArmRules()) {
                     TechniqueArmRules.validate(book.getArmRules());
                 }
+                if (book.hasHeadRules()) {
+                    TechniqueHeadRules.validate(book.getHeadRules());
+                }
                 validateName(book.getDisplayName());
                 index.put(id, book);
                 validateCount(index.size());

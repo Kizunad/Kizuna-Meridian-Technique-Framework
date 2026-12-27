@@ -548,6 +548,11 @@ Fabric 的 `dev.kizuna.meridian.technique.fabric.world` 提供上述世界操作
 - 本库自带 `meridian_technique:meridian_weapon_length/vanilla.json`：剑 1.0、斧 0.7、长矛 1.8、三叉戟 1.6、锤 0.6、锄 0.8、锹 0.7、镐 0.6。
 - 空手和表外物品长度为 0；拳脚（`leg_strike`、`limb_strike`）不加长度。扇形角度、目标上限和 `pinned_drift` 都不变。
 - 本库的打击执行器（`TechniqueWorldEffects.strike`）在每击开头按选定手的物品加长，之后的判定、建缠、泼金都用加长后的距离。
+- 平砍（左键）也按同一个长度算：登记兵器时用 `TechniqueWeaponReach.swing(长度)` 写进原版的 `ATTACK_RANGE` 组件，枪矛用 `thrust(长度)`。
+  - 玩家 = 空手 3 格 + 0.8 × 长度；枪矛贴身打不着（从眼前 2 格起才算），同原版矛。
+  - NPC = 原版怪物空手的距离（从脚下中心量约 1.1 格）+ 0.8 × 长度，加的那一截和玩家一样，比玩家近。招式不分玩家和 NPC。
+  - 组件在登记物品时就定了，数据包改长度表不会跟着改平砍；登记的一方要有用例核对两处的长度一致。
+  - 本库不改原版物品的平砍距离。
 - 宿主自己估距离时用：
   - `TechniqueWeaponLengths.of(stack)` 或 `extend(strike, stack)`；
   - 选式情境 `TechniqueSelector.Situation` 的 `weaponLengthMeters`：带兵器打击的式，`ai_hints.maximum_distance` 跟着加长；

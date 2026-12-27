@@ -34,7 +34,8 @@
       "dev.kizuna.meridian.technique.server.TechniqueTimingGameTest",
       "dev.kizuna.meridian.technique.server.TechniqueShoveGameTest",
       "dev.kizuna.meridian.technique.server.TechniqueGuardReactionGameTest",
-      "dev.kizuna.meridian.technique.fabric.world.TechniqueLingeringGameTest"
+      "dev.kizuna.meridian.technique.fabric.world.TechniqueLingeringGameTest",
+      "dev.kizuna.meridian.technique.fabric.world.TechniqueDotOwnerGameTest"
     ],
     "meridian_technique_addon_cost": [
       "dev.kizuna.meridian.technique.server.TechniquePaymentOrganGameTest"

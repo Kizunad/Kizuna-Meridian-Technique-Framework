@@ -35,6 +35,7 @@
   "effect.meridian_technique.slow_poison.description": "A slow poison that flares only at long intervals and never kills outright, leaving you your last breath. Rest slowly eases it; an antidote cures it.",
   "death.attack.meridian_technique.poison": "%1$s succumbed to poison",
   "death.attack.meridian_technique.poison.player": "%1$s succumbed to poison while fighting %2$s",
+  "death.attack.meridian_technique.poison.by": "%1$s succumbed to %2$s's poison",
   "death.attack.meridian_technique.slow_poison": "%1$s succumbed to a lingering poison",
   "death.attack.meridian_technique.slow_poison.player": "%1$s succumbed to %2$s's lingering poison",
   "effect.meridian_technique.dazed": "Dazed",

@@ -904,6 +904,8 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 
 强度存进原版效果等级：等级 + 1 = 强度 ÷ 0.05，上限 256 档。不叠的状态再中取强度大者、时长长者；可叠的强度相加到单次 × `max_stacks`，时长刷新为新的一次。持续伤害、结霜按剩余刻数对齐间隔结算，不逐刻读身体。
 
+持续伤害算在下手的人头上（`TechniqueDotOwners`）。命中挂上中毒这类会打死人的状态时，中招者的持久附件 `meridian_technique:dot_owners` 记下出招的人；后下手的顶掉先下手的，状态到时、被解、被摘掉就忘掉。每次发作的伤害来源是 `TechniqueDotOwners.OwnedDamage`：`getEntity()` 是下手的人，`getDirectEntity()` 为空，所以击杀、掉落、仇恨都归他，但不算又近身打中一下，没有命中手感，也不打断静养。下手的人死了、下线了或所在区块没加载，这一笔就是无主伤害。留最后一口气的（慢毒）打不死人，不记主。死讯键是 `death.attack.<message_id>.by`（死者、下手的人），新增会打死人的持续伤害类型时要一并写上。
+
 `TechniqueDefinition.body_scaling=28` 声明身体加成：`slot_ids` 里各组织槽绑定肌肉的当下可用能力之和 ÷ 模板基础能力之和，读法和伤害附属的肌力系数一致，夹到 `[minimum, maximum]`。起手时从权威身体算一次，写进 `ActiveCast.body_scale=35`，此后每个 `EffectIntent.body_scale=28` 都带同一值；缺省按 1。现在它乘挂状态和自身通用状态的强度与时长。
 
 定身由本库的起手检查拒绝（原因「动弹不得」），原版近战由玩家攻击回调和 `Mob.doHurtTarget` 拦下。公开入口在 `TechniqueAfflictions`：`immobilized(LivingEntity)`、`curable(LivingEntity, ItemStack)`、`cure(LivingEntity, ItemStack)`（返回解掉几个）、`apply(LivingEntity, TargetStatus, double bodyScale)`、`strike(Hit)`、`bodyScale(EffectIntent)`。
@@ -929,6 +931,8 @@ Meridian UI 初始化时把功法库说明来源登记到界面框架；原版�
 | `TechniqueLingering.reduceWorst(LivingEntity, String statusId, int tiers)` → 剩下总档数 | 通用方：从最重的一路减 |
 | `TechniqueAfflictions.cure(LivingEntity, ItemStack)` | 解药、内伤药整个解掉，各路一起去 |
 | `TechniqueAfflictions.apply(LivingEntity, TargetStatus, double bodyScale)` | 不经命中直接加伤（如运功疗伤被打断） |
+| `TechniqueAfflictions.apply(LivingEntity caster, LivingEntity target, TargetStatus, double bodyScale)` | 同上，说得清是谁下的手，持续伤害算他的 |
+| `TechniqueDotOwners.owner(LivingEntity, String statusId)` → `Optional<UUID>` | 这种状态现在记在谁头上 |
 | `TechniqueAfflictions.recordHitPart(LivingEntity, String partId)` | 伤害宿主报本刻打中的部位 |
 | `TechniqueAfflictions.hit(caster, target, statuses, EffectIntent, double hitHp)` | 宿主打中后拼挂状态请求，带 HP 和是否真元式 |
 | `TechniqueAfflictions.backlash(LivingEntity caster, String castId, CasterCost cost)` → `Optional<String>` 发出的提示键 | 出招代价：一式到位那一刻调 |

@@ -27,6 +27,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueAfflictions;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueDazeWinding;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusParticles;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueGuardReactions;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueDotOwners;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueLingering;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueTissueEffects;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
@@ -251,6 +252,7 @@ public final class TechniqueFabric implements ModInitializer {
     private static void registerLingering() {
         // 缠身伤势：挨生物打、出手打人都重新静养；档数在效果结算里变了的，刻末重挂效果。
         TechniqueLingering.init();
+        TechniqueDotOwners.init();
         ServerLivingEntityEvents.AFTER_DAMAGE.register((target, source, base, taken, blocked) -> {
             if (!blocked && taken > 0) {
                 TechniqueLingering.disturbed(target, source);

@@ -153,7 +153,8 @@ public final class TechniqueLingering {
 
     public static void disturbed(LivingEntity target, DamageSource source) {
         // 被生物打、或者自己出手打了别人，身上的缠身伤势都从现在重新静养；环境伤害和伤势自己的持续伤害不算。
-        if (source.getEntity() == null) {
+        // 有主的毒发也是持续伤害，不是又挨了一下，中毒的和下毒的都不重新计时。
+        if (source.getEntity() == null || source instanceof TechniqueDotOwners.OwnedDamage) {
             return;
         }
         restart(target);

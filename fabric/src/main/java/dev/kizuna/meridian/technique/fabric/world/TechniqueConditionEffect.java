@@ -11,7 +11,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.LivingEntity;
@@ -117,7 +116,7 @@ public final class TechniqueConditionEffect extends TechniqueQuietEffect {
                     entity.getTicksRequiredToFreeze() - FROST_MARGIN_TICKS));
         }
         if (profile.hasDamageOverTime()) {
-            hurt(level, entity, profile.getDamageOverTime(), strength);
+            hurt(level, entity, strength);
         }
         if (profile.hasLingering()) {
             TechniqueLingering.settle(entity, status, level.getGameTime());
@@ -125,15 +124,16 @@ public final class TechniqueConditionEffect extends TechniqueQuietEffect {
         return true;
     }
 
-    private static void hurt(ServerLevel level, LivingEntity entity, DamageOverTime dot, double strength) {
-        // 持续伤害一笔；慢毒这类声明了留最后一口气的，这一笔会打死就不打。
+    private void hurt(ServerLevel level, LivingEntity entity, double strength) {
+        // 持续伤害一笔，算在下手的人头上；慢毒这类声明了留最后一口气的，这一笔会打死就不打。
+        DamageOverTime dot = status.getCondition().getDamageOverTime();
         float amount = (float) (dot.getDamageHp() * strength);
         if (dot.getSparesLastHp() && entity.getHealth() <= amount) {
             return;
         }
         var key = ResourceKey.create(Registries.DAMAGE_TYPE, Identifier.parse(dot.getDamageTypeId()));
         Holder<DamageType> type = level.registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(key);
-        entity.hurtServer(level, new DamageSource(type), amount);
+        entity.hurtServer(level, TechniqueDotOwners.source(level, entity, status, type), amount);
     }
 
     void syncSpeed(LivingEntity entity, double strength) {

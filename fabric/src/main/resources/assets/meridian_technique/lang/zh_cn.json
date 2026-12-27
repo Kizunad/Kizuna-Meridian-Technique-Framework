@@ -35,6 +35,7 @@
   "effect.meridian_technique.slow_poison.description": "毒性迟缓，隔很久才发作一次，不会致命（会留最后一口气）。静养可慢慢减轻，解药能解。",
   "death.attack.meridian_technique.poison": "%1$s 毒发身亡",
   "death.attack.meridian_technique.poison.player": "%1$s 在与 %2$s 相斗时毒发身亡",
+  "death.attack.meridian_technique.poison.by": "%1$s 中了 %2$s 的毒，毒发身亡",
   "death.attack.meridian_technique.slow_poison": "%1$s 积毒难返，终于倒下",
   "death.attack.meridian_technique.slow_poison.player": "%1$s 中了 %2$s 的慢毒，积毒难返",
   "effect.meridian_technique.dazed": "眩晕",

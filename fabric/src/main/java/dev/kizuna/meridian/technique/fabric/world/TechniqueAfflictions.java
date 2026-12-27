@@ -135,7 +135,7 @@ public final class TechniqueAfflictions {
                 var facts = new TechniqueConditions.RouteFacts(status.getRoute(), hit.qiPowered(), part);
                 linger(hit.target(), status, hit.bodyScale(), hit.hitHp(), facts);
             } else {
-                apply(hit.target(), status, hit.bodyScale());
+                apply(hit.caster(), hit.target(), status, hit.bodyScale());
             }
             present(hit.caster(), hit.target(), registered.benefit().getCondition().getPresentation());
         }
@@ -221,6 +221,16 @@ public final class TechniqueAfflictions {
                 .add(facing.scale(presentation.getForward() * target.getBbWidth()));
     }
 
+    /** 不经命中、但说得清是谁下的手：挂上以后，持续伤害算在 caster 头上。 */
+    public static void apply(LivingEntity caster, LivingEntity target, TargetStatus status, double bodyScale) {
+        // 自己给自己挂的不记主。
+        apply(target, status, bodyScale);
+        var profile = TechniqueStatusBenefits.get(status.getStatusId()).benefit().getCondition();
+        if (caster != target && TechniqueDotOwners.owned(profile)) {
+            TechniqueDotOwners.record(target, status.getStatusId(), caster.getUUID());
+        }
+    }
+
     public static void apply(LivingEntity target, TargetStatus status, double bodyScale) {
         // 强度、时长乘身体加成后折成原版效果等级和刻数，再和身上已有的同一状态按叠层规则合并。
         // 缠身伤势不是命中挂上的：按强度定档，路用指定的或缺省路。
@@ -240,7 +250,10 @@ public final class TechniqueAfflictions {
             existing = new TechniqueConditions.Level(current.getAmplifier(), current.getDuration());
         }
         var merged = TechniqueConditions.merge(existing, incoming, profile.getMaxStacks());
+        // 重挂时原版先摘掉旧的，记着的下手的人跟着忘掉；没说是谁挂的一层叠上来，原来那个人还算数。
+        Optional<UUID> owner = TechniqueDotOwners.owner(target, status.getStatusId());
         put(target, registered.effect(), merged);
+        owner.ifPresent(id -> TechniqueDotOwners.record(target, status.getStatusId(), id));
     }
 
     static void put(LivingEntity target, Holder<MobEffect> effect, TechniqueConditions.Level level) {

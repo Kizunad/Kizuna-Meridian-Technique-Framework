@@ -37,7 +37,7 @@
 | `handed_prefix` | 剪辑的手别前缀，如 `meridian_story:taiji_`；必须已在人体仓 `HANDED_PRESENTATIONS` 里，否则副手出招播主手剪辑（`verify` 会查） |
 | `catalog` | 目录文件，缺省 `data/<命名空间>/<书>.txtpb` |
 | `lore` | 给 Gemini 的书况一段话：题材、剑意、和哪部书区分、能不能用传统式名 |
-| `humanoid` | 学卷表：`{ species, tier = "wandering_qi"/"true_qi", volume, chance }` 的数组；同物种同档里前置卷写在前面 |
+| `humanoid` | 学卷表：`{ species, tier = "wandering_qi"/"true_qi", volume, chance }` 的数组；同物种同档里前置卷写在前面。加 `with_prerequisites = true` 的卷，抽中的人连前置卷一起会 |
 | `sound` | 书级音效 `{ volume, pitch, jitter }`：写了就每式在出手那一刻（内功在起式）放自己的声音事件 `<命名空间>:technique.<式>`，锚在施放者。事件要在内容仓 `assets/<命名空间>/sounds.json` 登记，没登记 `check` 报错。不写不出音效 |
 | `[gametest]` | `dir`、`package`、`class`：生成的 GameTest 放哪（现在只有 Story 仓的模板） |
 

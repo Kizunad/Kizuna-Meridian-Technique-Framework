@@ -1682,7 +1682,10 @@ def humanoid_file(book, tree):
     for species, tiers in by_species.items():
         lines += ["", f'[volumes."{species}"]']
         for tier, entries in tiers.items():
-            items = ", ".join(f'{{ volume = "{o.full(e["volume"])}", chance = {num(e["chance"])} }}' for o, e in entries)
+            # with_prerequisites 原样带过去：抽中这一卷的人连前置卷一起会。
+            items = ", ".join(f'{{ volume = "{o.full(e["volume"])}", chance = {num(e["chance"])}'
+                              + (", with_prerequisites = true" if e.get("with_prerequisites") else "") + " }"
+                              for o, e in entries)
             lines.append(f"{tier} = [{items}]")
     tree.write(path, "\n".join(lines) + "\n")
 

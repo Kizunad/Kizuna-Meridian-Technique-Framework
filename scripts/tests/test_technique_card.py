@@ -528,6 +528,18 @@ class GeneratorTest(unittest.TestCase):
         catalog.write_text(original, encoding="utf-8")
         self.assertEqual(check(self.repo / "docs/cards").returncode, 0)
 
+    def test_whole_book_grant_is_passed_through(self):
+        # 学卷表里写了 with_prerequisites 的卷原样带进片段，没写的不多出这个键。
+        book = self.repo / "docs/cards/demo_sword/book.toml"
+        self.gen()
+        target = self.repo / "fabric/src/main/resources/data/demo/humanoid_volumes.toml"
+        self.assertNotIn("with_prerequisites", target.read_text(encoding="utf-8"))
+        text = book.read_text(encoding="utf-8")
+        book.write_text(text.replace("chance = 0.5 }", "chance = 0.5, with_prerequisites = true }"), encoding="utf-8")
+        self.gen()
+        self.assertIn('{ volume = "demo:demo_upper", chance = 0.5, with_prerequisites = true }',
+                      target.read_text(encoding="utf-8"))
+
     def test_existing_files_only_grow_and_second_run_writes_nothing(self):
         self.gen()
         res = self.repo / "fabric/src/main/resources"

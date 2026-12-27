@@ -157,19 +157,21 @@ public final class TechniqueHitFeel {
 
     private static void send(LivingEntity target, LivingEntity attacker, Look look) {
         // 组好消息发给看得见两边的人；坐标全由服务端实体算出。
-        Vec3 toward = target.position().subtract(attacker.position()).multiply(1, 0, 1);
+        Vec3 struck = LongBodies.standing(target, attacker.position());
+        Vec3 toward = struck.subtract(attacker.position()).multiply(1, 0, 1);
         Vec3 direction = Vec3.directionFromRotation(0, attacker.getYRot());
         if (toward.lengthSqr() > 0) {
             direction = toward.normalize();
         }
         double height = height(target, attacker, look.group());
         // 位置取目标朝出手者那一面的表面。
-        Vec3 surface = target.position().subtract(direction.scale(target.getBbWidth() * HALF));
+        Vec3 surface = target instanceof LongBodied ? struck
+                : target.position().subtract(direction.scale(target.getBbWidth() * HALF));
         var message = HitFeel.newBuilder()
                 .setTargetEntityId(target.getId())
                 .setAttackerEntityId(attacker.getId())
                 .setX(surface.x)
-                .setY(target.getY() + height)
+                .setY(target instanceof LongBodied ? struck.y : target.getY() + height)
                 .setZ(surface.z)
                 .setDirectionX(direction.x)
                 .setDirectionZ(direction.z)

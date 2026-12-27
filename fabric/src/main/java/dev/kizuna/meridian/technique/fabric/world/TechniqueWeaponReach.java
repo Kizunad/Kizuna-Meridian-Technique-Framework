@@ -1,5 +1,10 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
+import net.fabricmc.fabric.api.item.v1.DefaultItemComponentEvents;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.AttackRange;
 
 /**
@@ -20,8 +25,23 @@ public final class TechniqueWeaponReach {
     /** 原版怪物空手的距离，从身子外沿量起：{@code Mob} 里写的是 √2.04 − 0.6。玩家的 3 格是放宽过的，怪物没有。 */
     private static final double MOB_BARE_HANDS = Math.sqrt(2.04) - 0.6;
 
+    /** 原版三叉戟的长度，和 meridian_weapon_length 里的一致；它没有原版的攻击范围，不补就和空手一样近。 */
+    static final double TRIDENT_LENGTH = 1.6;
+
     private TechniqueWeaponReach() {
         // 纯换算，不留状态。
+    }
+
+    /** 原版三叉戟补上攻击范围；七种矛原版自带，不动。 */
+    public static void register() {
+        DefaultItemComponentEvents.MODIFY.register(context -> context.modify(Items.TRIDENT,
+                builder -> builder.set(DataComponents.ATTACK_RANGE, swing(TRIDENT_LENGTH))));
+    }
+
+    /** 替玩家出手时用：主手这把兵器够不够得着这个人。只看最远，枪矛贴身也算够得着，免得站着不动干挨打。 */
+    public static boolean reaches(Player player, LivingEntity target) {
+        double reach = player.getAttackRangeWith(player.getMainHandItem()).effectiveMaxRange(player);
+        return !target.isRemoved() && target.getBoundingBox().distanceToSqr(player.getEyePosition()) < reach * reach;
     }
 
     /** 这么长的兵器，玩家平砍够得着的最远距离（格）。 */

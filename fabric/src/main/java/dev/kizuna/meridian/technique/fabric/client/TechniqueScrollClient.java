@@ -2,8 +2,10 @@ package dev.kizuna.meridian.technique.fabric.client;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueScrollItems;
 import dev.kizuna.meridian.technique.fabric.TechniqueScrollNetworking;
+import dev.kizuna.meridian.technique.fabric.world.LongBodies;
 import dev.kizuna.meridian.technique.server.TechniqueScrollCatalog;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.event.Event;
 import net.fabricmc.fabric.api.event.EventFactory;
@@ -33,6 +35,8 @@ public final class TechniqueScrollClient implements ClientModInitializer {
         TechniqueCastStatusClient.initialize();
         TechniqueVolumeSourcesClient.initialize();
         TechniqueScrollTooltipFit.initialize();
+        ClientEntityEvents.ENTITY_LOAD.register(LongBodies::loaded);
+        ClientEntityEvents.ENTITY_UNLOAD.register(LongBodies::unloaded);
         LEARNED.register(scroll -> Minecraft.getInstance().gui.setScreen(new TechniqueScrollScreen(scroll)));
         ClientPlayNetworking.registerGlobalReceiver(TechniqueScrollNetworking.LEARNED,
                 (payload, context) -> notifyLearned(payload.volume()));

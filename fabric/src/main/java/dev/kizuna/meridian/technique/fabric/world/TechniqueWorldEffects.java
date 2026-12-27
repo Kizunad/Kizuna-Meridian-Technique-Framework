@@ -525,7 +525,7 @@ public final class TechniqueWorldEffects {
             return;
         }
         if (BuiltInRegistries.PARTICLE_TYPE.getValue(Identifier.parse(id)) instanceof SimpleParticleType particle) {
-            Vec3 center = target.getBoundingBox().getCenter();
+            Vec3 center = LongBodies.centre(target, actor.getEyePosition());
             FightVfx.sendParticles(actor, particle, center.x, center.y, center.z, 1, 0, 0, 0, 0);
         }
     }

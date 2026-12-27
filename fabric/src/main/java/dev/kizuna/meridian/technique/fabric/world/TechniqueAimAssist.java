@@ -67,7 +67,7 @@ public final class TechniqueAimAssist {
         return actor.level().getEntitiesOfClass(LivingEntity.class, actor.getBoundingBox().inflate(reach),
                         eligible::test)
                 .stream()
-                .filter(target -> actor.distanceToSqr(target) <= reach * reach)
+                .filter(target -> actor.distanceToSqr(LongBodies.standing(target, actor.position())) <= reach * reach)
                 .filter(target -> within(actor, target, facing, threshold))
                 .min(Comparator.<LivingEntity>comparingInt(target -> preferred(zone, target))
                         .thenComparingDouble(target -> offCrosshair(eye, look, target))
@@ -81,13 +81,13 @@ public final class TechniqueAimAssist {
 
     private static boolean within(LivingEntity actor, LivingEntity target, Vec3 facing, double threshold) {
         // 和本击的扇形一样只比水平方向。
-        Vec3 delta = target.position().subtract(actor.position()).multiply(1, 0, 1);
+        Vec3 delta = LongBodies.standing(target, actor.position()).subtract(actor.position()).multiply(1, 0, 1);
         return delta.lengthSqr() == 0 || facing.dot(delta.normalize()) >= threshold;
     }
 
     private static double offCrosshair(Vec3 eye, Vec3 look, LivingEntity target) {
         // 准星方向与「眼睛到目标身体中心」夹角越小越优先；用 1 − cos 排序，不必开反三角。
-        Vec3 toward = target.getBoundingBox().getCenter().subtract(eye);
+        Vec3 toward = LongBodies.centre(target, eye).subtract(eye);
         if (toward.lengthSqr() == 0) {
             return 0;
         }

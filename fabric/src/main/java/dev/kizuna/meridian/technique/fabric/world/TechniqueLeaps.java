@@ -321,13 +321,24 @@ public final class TechniqueLeaps {
         AABB contactBox = actor.getBoundingBox().move(direction.scale(LANDING_CONTACT_REACH));
         actor.level().getEntitiesOfClass(LivingEntity.class, contactBox, target -> canContact(actor, target))
                 .stream()
-                .sorted(Comparator.comparingDouble((LivingEntity target) -> actor.distanceToSqr(target))
+                .sorted(Comparator.comparingDouble((LivingEntity target) ->
+                                actor.distanceToSqr(LongBodies.standing(target, actor.position())))
                         .thenComparing(target -> target.getUUID().toString()))
                 .findFirst()
                 .ifPresent(target -> {
                     flight.contacted = true;
                     flight.contact.accept(target);
                 });
+    }
+
+    private static Optional<Vec3> sweep(LivingEntity target, Vec3 start, Vec3 end, double halfWidth,
+                                        double halfHeight) {
+        // 长身子没有合身的大箱：把人当成腰高处一条有粗细的线，和整条身子求交。
+        if (target instanceof LongBodied) {
+            Vec3 waist = new Vec3(0, halfHeight, 0);
+            return LongBodies.clip(target, start.add(waist), end.add(waist), halfWidth);
+        }
+        return target.getBoundingBox().inflate(halfWidth, halfHeight, halfWidth).clip(start, end);
     }
 
     private static LivingEntity preLandingContact(LivingEntity actor, TechniqueLeapFlight flight,
@@ -339,12 +350,10 @@ public final class TechniqueLeaps {
         double halfHeight = actor.getBbHeight() * HALF_WIDTH;
         return actor.level().getEntitiesOfClass(LivingEntity.class,
                         actor.getBoundingBox().expandTowards(flight.velocity), target -> canContact(actor, target)
-                                && target.getBoundingBox().inflate(halfWidth, halfHeight, halfWidth)
-                                        .clip(start, end).isPresent())
+                                && sweep(target, start, end, halfWidth, halfHeight).isPresent())
                 .stream()
                 .sorted(Comparator.comparingDouble((LivingEntity target) ->
-                                target.getBoundingBox().inflate(halfWidth, halfHeight, halfWidth)
-                                        .clip(start, end).orElseThrow().distanceToSqr(start))
+                                sweep(target, start, end, halfWidth, halfHeight).orElseThrow().distanceToSqr(start))
                         .thenComparing(target -> target.getUUID().toString()))
                 .findFirst()
                 .orElse(null);
@@ -524,7 +533,8 @@ public final class TechniqueLeaps {
                 || Math.floorMod(actor.tickCount + actor.getId(), profile.getAiDecisionTicks()) != 0) {
             return;
         }
-        var landing = TechniqueLeapTargets.toward(actor, profile, target.position());
+        var landing = TechniqueLeapTargets.toward(actor, profile,
+                LongBodies.standing(target, actor.position()));
         if (start(actor, registered, landing) == Jump.LEAP) {
             actor.getNavigation().stop();
         }

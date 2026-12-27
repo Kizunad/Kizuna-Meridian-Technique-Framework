@@ -18,6 +18,8 @@ import net.minecraft.world.phys.Vec3;
 public final class TechniqueWorldTargets {
     private static final double HALF = 0.5;
     private static final double TARGET_MARGIN = 0.1;
+    /** 扇区里探长身子的方向分几份；九十度的扇区约十一度一条，三格远处隔半格多。 */
+    private static final int SECTOR_PROBES = 8;
 
     private TechniqueWorldTargets() {
         // 几何筛选没有施放游标，去重预算由执行器统一处理。
@@ -35,7 +37,8 @@ public final class TechniqueWorldTargets {
         List<LivingEntity> nearby = actor.level().getEntitiesOfClass(LivingEntity.class,
                 actor.getBoundingBox().inflate(distance), target -> eligible(actor, target, hostile))
                 .stream()
-                .sorted(Comparator.<LivingEntity>comparingDouble(actor::distanceToSqr)
+                .sorted(Comparator.<LivingEntity>comparingDouble(
+                                target -> actor.distanceToSqr(LongBodies.standing(target, actor.position())))
                         .thenComparing(LivingEntity::getStringUUID))
                 .toList();
         if (strike.getShape() == StrikeShape.SINGLE_TARGET) {
@@ -53,10 +56,20 @@ public final class TechniqueWorldTargets {
         // 框架只排除自己、死亡、旁观者和视线外的目标；敌我（含同队、同伴）全部交宿主谓词，
         // 宿主才知道「同伴但正是我的敌人」这类例外。
         if (target == actor || !target.isAlive() || target.isSpectator()
-                || !actor.hasLineOfSight(target) || !hostile.test(target)) {
+                || !sees(actor, target) || !hostile.test(target)) {
             return false;
         }
         return !(target instanceof ArmorStand stand) || !stand.isMarker();
+    }
+
+    private static boolean sees(LivingEntity actor, LivingEntity target) {
+        // 长身子的头可能在百格外的土里：看得见离自己最近的那一段就算看得见。
+        if (!(target instanceof LongBodied)) {
+            return actor.hasLineOfSight(target);
+        }
+        Vec3 eye = actor.getEyePosition();
+        return actor.level().clip(new ClipContext(eye, LongBodies.centre(target, eye), ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, actor)).getType() == HitResult.Type.MISS;
     }
 
     private static LivingEntity aimed(LivingEntity actor, List<LivingEntity> nearby, double distance,
@@ -65,9 +78,9 @@ public final class TechniqueWorldTargets {
         Vec3 start = actor.getEyePosition();
         Vec3 limit = rayLimit(actor, distance, frozenYaw);
         return nearby.stream()
-                .filter(target -> target.getBoundingBox().inflate(TARGET_MARGIN).clip(start, limit).isPresent())
-                .min(Comparator.comparingDouble(target -> target.getBoundingBox().inflate(TARGET_MARGIN)
-                        .clip(start, limit).orElseThrow().distanceToSqr(start)))
+                .filter(target -> LongBodies.clip(target, start, limit, TARGET_MARGIN).isPresent())
+                .min(Comparator.comparingDouble(target -> LongBodies.clip(target, start, limit, TARGET_MARGIN)
+                        .orElseThrow().distanceToSqr(start)))
                 .orElse(null);
     }
 
@@ -77,7 +90,29 @@ public final class TechniqueWorldTargets {
 
     public static boolean inStrikeSector(LivingEntity actor, LivingEntity target, WeaponStrike strike,
                                          float facingYaw) {
+        if (target instanceof LongBodied) {
+            return longBodyInSector(actor, target, strike, facingYaw);
+        }
         return inStrikeSector(actor, target.position(), strike, facingYaw);
+    }
+
+    private static boolean longBodyInSector(LivingEntity actor, LivingEntity target, WeaponStrike strike,
+                                            float facingYaw) {
+        // 先看最近的一点。它可能在身侧、扇区外，而身子从面前横过去，所以再沿扇区里几个方向各探一条线。
+        if (inStrikeSector(actor, LongBodies.standing(target, actor.position()), strike, facingYaw)) {
+            return true;
+        }
+        double reach = strike.getDistance().getValue();
+        double middle = facingYaw + strike.getFacingOffset().getValue();
+        Vec3 waist = actor.position().add(0, actor.getBbHeight() * HALF, 0);
+        for (int probe = 0; probe <= SECTOR_PROBES; probe++) {
+            double turn = strike.getAngle().getValue() * ((double) probe / SECTOR_PROBES - HALF);
+            Vec3 way = Vec3.directionFromRotation(0, (float) (middle + turn));
+            if (LongBodies.clip(target, waist, waist.add(way.scale(reach)), TARGET_MARGIN).isPresent()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 钉击钉住的人和钉住那一刻他站的地方。 */
@@ -113,6 +148,10 @@ public final class TechniqueWorldTargets {
                                Float frozenYaw, LivingEntity target, Vec3 position) {
         // 目标若站在 position，这一击会不会选上他，与 candidates 同一套规则：
         // 先看挪过去的眼睛在不在视线里；单体击沿被方块截断的射线，谁更近谁先挨打；射线上没人才退回扇区。
+        // 长身子挪一步整条还在原处附近，谈不上闪开：两处答案一样，也就不会算它躲过。
+        if (target instanceof LongBodied) {
+            return candidates(actor, strike, hostile, frozenYaw).contains(target);
+        }
         if (!eligibleAt(actor, target, hostile, position)) {
             return false;
         }
@@ -168,7 +207,8 @@ public final class TechniqueWorldTargets {
                 actor.getBoundingBox().inflate(distance), other -> other != target && eligible(actor, other, hostile));
         Optional<Double> nearest = Optional.empty();
         for (LivingEntity other : others) {
-            Optional<Double> hit = hitDistance(other.getBoundingBox().inflate(TARGET_MARGIN), start, limit);
+            Optional<Double> hit = LongBodies.clip(other, start, limit, TARGET_MARGIN)
+                    .map(point -> point.distanceToSqr(start));
             if (hit.isPresent() && (nearest.isEmpty() || hit.get() < nearest.get())) {
                 nearest = hit;
             }

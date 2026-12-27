@@ -14,6 +14,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.WeaponStrikeI
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -48,6 +49,8 @@ public final class TechniqueWeaponReachGameTest {
     private static final double SWORD_LENGTH = 1.0;
     private static final double SPEAR_LENGTH = 1.8;
     private static final double EXACT = 1e-9;
+    /** 模拟玩家永远算创造模式，两边都多 2 格：空手 5 格以外、原版矛 6.5 格以内。 */
+    private static final double DRIVEN_DISTANCE = 5.5;
     private static final float FACING_SOUTH = 0;
     private static final Vec3 ORIGIN = new Vec3(1.5, 1, 1.5);
 
@@ -60,6 +63,29 @@ public final class TechniqueWeaponReachGameTest {
                 "铁长矛长度不是 1.8");
         context.assertTrue(TechniqueWeaponLengths.of(ItemStack.EMPTY) == 0, "空手有长度");
         context.assertTrue(TechniqueWeaponLengths.of(new ItemStack(Items.STICK)) == 0, "表外物品有长度");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void tridentReachesByItsLength(GameTestHelper context) {
+        // 原版三叉戟没带攻击范围，补上的和长度表是同一个数。
+        var trident = new ItemStack(Items.TRIDENT);
+        context.assertTrue(TechniqueWeaponLengths.of(trident) == TechniqueWeaponReach.TRIDENT_LENGTH, "两处长度对不上");
+        context.assertTrue(TechniqueWeaponReach.swing(TechniqueWeaponReach.TRIDENT_LENGTH)
+                .equals(trident.get(DataComponents.ATTACK_RANGE)), "三叉戟没有按长度算的攻击范围");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void drivenPlayersReachWithTheHeldWeapon(GameTestHelper context) {
+        // 替玩家出手时按手里的兵器量：空手够不着的，拿矛够得着；矛贴身也算，不然站着干挨打。
+        LivingEntity far = target(context, DRIVEN_DISTANCE, 0);
+        LivingEntity close = target(context, 1, 0);
+        var bare = player(context, Items.AIR, Items.AIR);
+        var spear = player(context, Items.IRON_SPEAR, Items.AIR);
+        context.assertTrue(!TechniqueWeaponReach.reaches(bare, far), "空手够着了矛才够得着的目标");
+        context.assertTrue(TechniqueWeaponReach.reaches(spear, far), "拿矛够不着");
+        context.assertTrue(TechniqueWeaponReach.reaches(spear, close), "拿矛贴身不算够得着");
         context.succeed();
     }
 

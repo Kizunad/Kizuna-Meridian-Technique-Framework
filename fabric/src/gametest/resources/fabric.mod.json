@@ -24,6 +24,7 @@
       "dev.kizuna.meridian.technique.server.TechniqueHeldHandGameTest",
       "dev.kizuna.meridian.technique.server.TechniqueExploitGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueWorldTargetsGameTest",
+      "dev.kizuna.meridian.technique.fabric.world.LongBodyGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueLeapGuardGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueMovementEdgesGameTest",
       "dev.kizuna.meridian.technique.fabric.world.TechniqueWorldBlockingGameTest",

@@ -2,6 +2,7 @@ package dev.kizuna.meridian.technique.fabric;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.kizuna.meridian.fabric.MeridianCommands;
+import dev.kizuna.meridian.technique.fabric.world.LongBodies;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssist;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueAimAssistNetworking;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueExploitAiSettings;
@@ -20,6 +21,7 @@ import dev.kizuna.meridian.technique.fabric.world.TechniqueTimingScope;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponHeat;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponBinds;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponLengths;
+import dev.kizuna.meridian.technique.fabric.world.TechniqueWeaponReach;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueSplashDrops;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStaggers;
 import dev.kizuna.meridian.technique.fabric.world.TechniqueStatusBenefits;
@@ -176,6 +178,7 @@ public final class TechniqueFabric implements ModInitializer {
         }
         TechniqueScrollDrops.register();
         TechniqueWeaponLengths.register();
+        TechniqueWeaponReach.register();
         VolumeLearnedTrigger.register();
         BookCompletedTrigger.register();
         CodexCompletedTrigger.register();
@@ -195,6 +198,10 @@ public final class TechniqueFabric implements ModInitializer {
         ServerTickEvents.END_SERVER_TICK.register(TechniqueSplashDrops::tick);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> disconnect(handler.player));
         ServerEntityEvents.ENTITY_UNLOAD.register((entity, world) -> unload(entity));
+        ServerEntityEvents.ENTITY_LOAD.register(LongBodies::loaded);
+        ServerEntityEvents.ENTITY_UNLOAD.register(LongBodies::unloaded);
+        LongBodies.initialize();
+        ServerTickEvents.END_LEVEL_TICK.register(LongBodies::keepHeads);
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             // 死亡当场结束跃步，等它的 AI 和招式回调拿到 CANCELLED，不靠后续 travel 再发现。
             TechniqueLeaps.cancel(entity);

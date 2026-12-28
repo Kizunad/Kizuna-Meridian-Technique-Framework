@@ -286,7 +286,7 @@ public final class TechniqueFabric implements ModInitializer {
         }
         ServerPlayer player = server.getPlayerList().getPlayer(event.entityUuid());
         if (player != null && player.connection != null) {
-            player.sendSystemMessage(Component.literal(outcome.getReason()), true /* overlay */);
+            player.sendSystemMessage(TechniqueInputBuffer.failureMessage(outcome), true /* overlay */);
         }
     }
 
@@ -436,8 +436,10 @@ public final class TechniqueFabric implements ModInitializer {
                 service.learn(entity.getUUID(), id);
                 learned++;
             } catch (TechniqueService.PrerequisiteVolumeException | TechniqueService.BodyTemplateMismatchException
-                    | TechniqueService.InnateLockedException | TechniqueService.LearningDeniedException exception) {
+                    | TechniqueService.InnateLockedException exception) {
                 source.sendFailure(Component.literal(exception.getMessage()));
+            } catch (TechniqueService.LearningDeniedException exception) {
+                source.sendFailure(TechniqueRefusals.component(exception));
             } catch (TechniqueService.NoHostException exception) {
                 source.sendFailure(Component.literal("目标没有可用的功法宿主"));
             } catch (RuntimeException exception) {

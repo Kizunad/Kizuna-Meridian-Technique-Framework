@@ -1275,10 +1275,17 @@ message TechniqueBinding {
   int64 revision = 2;
   repeated BoundSlot slots = 3;
 }
+// 给玩家看的一句可翻译的说明：客户端按 key 查语言，缺键时用中文 fallback；参数依次填进 %s
+message RefusalText {
+  string key = 1;
+  string fallback = 2;
+  repeated RefusalText arguments = 3;
+}
 message BindingOutcome {
   TechniqueBinding binding = 1; // 成功时存在
   TechniqueFailure failure = 2;
   string reason = 3; // 失败时指出槽位及未满足条件
+  RefusalText refusal = 4; // 经脉没通、断了时存在，和 reason 是同一句
 }
 message CastRequest {
   string body_id = 1;
@@ -1411,6 +1418,7 @@ message CastOutcome {
   kizuna.meridian.v1.FailureCode framework_failure = 7;
   bool replayed = 8;
   string translation_key = 28; // 附属拒绝时提供给界面的翻译键
+  RefusalText refusal = 29; // 可翻译的拒绝说明；存在时界面用它，不用 reason
 }
 message KnownTechnique {
   TechniqueReference technique = 1;

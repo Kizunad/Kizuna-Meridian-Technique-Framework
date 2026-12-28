@@ -2,13 +2,17 @@ package dev.kizuna.meridian.technique.fabric;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueSlot;
 import dev.kizuna.meridian.technique.server.TechniqueCatalogManifest;
+import dev.kizuna.meridian.technique.server.TechniqueMeridianText;
+import dev.kizuna.meridian.technique.server.TechniqueMeridianText.Channel;
 import dev.kizuna.meridian.technique.server.TechniqueScrollText;
 import dev.kizuna.meridian.technique.server.TechniqueScrollText.Line;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Function;
@@ -61,6 +65,7 @@ public final class TechniqueScrollLanguageTest {
         for (String element : new String[] {"metal", "wood", "water", "fire", "earth"}) {
             collect(TechniqueScrollText.element("meridian:" + element), used);
         }
+        collectRefusals(used);
         JsonObject zh = lang("zh_cn");
         JsonObject en = lang("en_us");
         for (var entry : used.entrySet()) {
@@ -76,6 +81,10 @@ public final class TechniqueScrollLanguageTest {
             if (key.startsWith(TechniqueScrollText.PREFIX)) {
                 assertTrue("zh_cn 有代码不用的键 " + key, used.containsKey(key));
             }
+            if (key.startsWith(TechniqueMeridianText.NAME)) {
+                assertTrue("en_us 缺 " + key, en.has(key));
+                assertFalse("en_us 夹了汉字：" + key, CJK.matcher(en.get(key).getAsString()).find());
+            }
         }
     }
 
@@ -89,6 +98,20 @@ public final class TechniqueScrollLanguageTest {
         assertEquals("沉气。", TechniqueScrollText.description(id, "沉气。", key -> key));
         assertEquals("沉气。", TechniqueScrollText.description(id, "沉气。", key -> null));
         assertEquals("沉气。", TechniqueScrollText.description(id, "沉气。", key -> " "));
+    }
+
+    private static void collectRefusals(Map<String, String> used) {
+        // 经脉走不通的四种说法都收进来；统称的键由身体附属提供，不在这个语言包里。
+        var lung = new Channel("left_lung_meridian", "左手太阴肺经");
+        var heart = new Channel("right_heart_meridian", "右手少阴心经");
+        var ren = new Channel("ren", "任脉");
+        var many = List.of(lung, heart, ren, new Channel("du", "督脉"), new Channel("dai", "带脉"));
+        var arms = TechniqueSlot.newBuilder().addTags("human:hand_meridian").setMinimumCount(2).build();
+        collect(TechniqueMeridianText.closed(arms, List.of(), many), used);
+        collect(TechniqueMeridianText.closed(arms, List.of(lung), List.of(heart, ren)), used);
+        collect(TechniqueMeridianText.closed(arms, List.of(lung), List.of(heart)), used);
+        collect(TechniqueMeridianText.severed(many), used);
+        used.keySet().removeIf(key -> key.startsWith("meridian_tag."));
     }
 
     private static void collect(Line line, Map<String, String> used) {

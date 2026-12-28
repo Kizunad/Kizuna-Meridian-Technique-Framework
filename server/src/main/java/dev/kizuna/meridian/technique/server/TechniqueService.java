@@ -10,6 +10,7 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.SetAddonProgress;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveCast;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveInfusion;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BindingOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BlockedAttack;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BlockedAttackSource;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
@@ -22,6 +23,7 @@ import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.HeldItems;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.KnownTechnique;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.LeapProfile;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.Quantity;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.RefusalText;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.SoundCue;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueDefinition;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
@@ -641,7 +643,7 @@ public final class TechniqueService {
         if (definition.getLearnRequiresOpenMeridians()) {
             var binding = TechniqueBinder.bindForLearning(body, definition);
             if (!binding.hasBinding()) {
-                throw new LearningDeniedException(binding.getReason());
+                throw new LearningDeniedException(binding);
             }
         }
     }
@@ -2302,9 +2304,18 @@ public final class TechniqueService {
     }
 
     public static final class LearningDeniedException extends IllegalArgumentException {
-        private LearningDeniedException(String reason) {
+        private final transient BindingOutcome binding;
+
+        private LearningDeniedException(BindingOutcome binding) {
             // 卷轴和命令展示绑定器指出的境界或缺少的经脉。
-            super(reason);
+            super(binding.getReason());
+            this.binding = binding;
+        }
+
+        /** 可翻译的说明；绑定器没给时为空，用 {@link #getMessage()}。 */
+        public Optional<RefusalText> refusal() {
+            // 经脉没通、断了才有。
+            return binding.hasRefusal() ? Optional.of(binding.getRefusal()) : Optional.empty();
         }
     }
 

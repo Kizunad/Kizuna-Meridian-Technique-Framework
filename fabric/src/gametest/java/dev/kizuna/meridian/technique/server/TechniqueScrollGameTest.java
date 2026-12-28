@@ -311,6 +311,27 @@ public final class TechniqueScrollGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void closedMeridiansReachThePlayerAsTranslatableText(GameTestHelper context) {
+        // 经脉没通的说明以语言键送到客户端，不再是一句写死的中文，也不报还差几条。
+        var refusal = TechniqueMeridianText.message(TechniqueMeridianText.closed(
+                slot(List.of("human:hand_meridian"), 2, true),
+                List.of(new TechniqueMeridianText.Channel("left_lung_meridian", "左手太阴肺经")),
+                List.of(new TechniqueMeridianText.Channel("left_heart_meridian", "左手少阴心经"),
+                        new TechniqueMeridianText.Channel("right_heart_meridian", "右手少阴心经"))));
+        var shown = dev.kizuna.meridian.technique.fabric.world.TechniqueInputBuffer.failureMessage(
+                dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome.newBuilder()
+                        .setReason("写死的中文").setRefusal(refusal).build());
+        context.assertTrue(translationKey(shown).equals("text.meridian_technique.refusal.meridian.partial"),
+                "动作栏没用语言键：" + shown);
+        var arguments = ((TranslatableContents) shown.getContents()).getArgs();
+        context.assertTrue(translationKey((Component) arguments[0]).equals("meridian_tag.human.hand_meridian")
+                && translationKey((Component) arguments[1]).equals("meridian_name.left_lung_meridian"),
+                "没点名通了的那条：" + shown);
+        context.assertTrue(!shown.getString().matches(".*[0-9].*"), "说明里报了条数：" + shown.getString());
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void missingPrerequisiteRejectsWithoutConsumingOrWriting(GameTestHelper context) {
         // 前置卷不足必须在身体活动提交和物品消耗之前拒绝。
         Prepared prepared = prepare(context, GameType.SURVIVAL);

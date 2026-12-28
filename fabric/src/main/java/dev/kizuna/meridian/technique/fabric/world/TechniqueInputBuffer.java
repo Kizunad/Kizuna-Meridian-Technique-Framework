@@ -1,6 +1,7 @@
 package dev.kizuna.meridian.technique.fabric.world;
 
 import dev.kizuna.meridian.technique.fabric.TechniqueFabric;
+import dev.kizuna.meridian.technique.fabric.TechniqueRefusals;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastOutcome;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.ActiveDuration;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.CastRequest;
@@ -112,7 +113,10 @@ public final class TechniqueInputBuffer {
     }
 
     public static Component failureMessage(CastOutcome outcome) {
-        // 有翻译键时由客户端解析；旧回执仍显示原因。
+        // 有可翻译的说明或翻译键时由客户端解析；其余仍显示原因。
+        if (outcome.hasRefusal()) {
+            return TechniqueRefusals.component(outcome.getRefusal());
+        }
         String key = outcome.getTranslationKey();
         String reason = outcome.getReason();
         if (key.isEmpty()) {

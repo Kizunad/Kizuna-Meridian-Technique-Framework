@@ -1,6 +1,8 @@
 package dev.kizuna.meridian.technique.server;
 
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.BindingOutcome;
+import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.RefusalText;
 import dev.kizuna.meridian.technique.protocol.pb.TechniqueMessages.TechniqueFailure;
 
 /** 目录诊断保留可定位说明，运行拒绝提供结构化码和玩家感受。 */
@@ -36,6 +38,11 @@ public final class TechniqueErrors {
     static Rejected rejected(TechniqueFailure code, String reason, String translationKey) {
         // 附属费用失败同时保留其本地化键和诊断原因。
         return new Rejected(code, reason, translationKey);
+    }
+
+    static Rejected rejected(BindingOutcome binding) {
+        // 绑定失败原样带上中文原因和可翻译的说明。
+        return new Rejected(binding.getFailure(), binding.getReason(), "", binding.getRefusal());
     }
 
     static String playerReason(TechniqueFailure code) {
@@ -93,6 +100,8 @@ public final class TechniqueErrors {
         final TechniqueFailure code;
         final String reason;
         final String translationKey;
+        /** 可翻译的说明；没有时是默认实例。 */
+        final RefusalText refusal;
 
         Rejected(TechniqueFailure code, String reason) {
             // 校验拒绝不产生任何候选状态的持久写入；说明随拒绝一起交给回执。
@@ -101,10 +110,16 @@ public final class TechniqueErrors {
 
         Rejected(TechniqueFailure code, String reason, String translationKey) {
             // 翻译键只由提供该拒绝语义的附属给出。
+            this(code, reason, translationKey, RefusalText.getDefaultInstance());
+        }
+
+        Rejected(TechniqueFailure code, String reason, String translationKey, RefusalText refusal) {
+            // 说明只有绑定器给得出，其余拒绝留空。
             super(code.name());
             this.code = code;
             this.reason = reason;
             this.translationKey = translationKey;
+            this.refusal = refusal;
         }
     }
 

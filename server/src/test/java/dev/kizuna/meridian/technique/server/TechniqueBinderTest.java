@@ -46,7 +46,7 @@ public class TechniqueBinderTest {
                 .build();
         MeridianState closedState = message.getMeridianStates(0).toBuilder().setOpening(unopened).build();
         BodySnapshot closed = BodyProtobuf.fromMessage(message.toBuilder().setMeridianStates(0, closedState).build());
-        assertFailure(closed, MERIDIAN_NOT_OPENED, "经脉未通：测试经脉，还要开通 1 条");
+        assertFailure(closed, MERIDIAN_NOT_OPENED, "这一式要用到的测试经脉还没通");
         TissueState disabledState = message.getTissueStates(0).toBuilder().setHp(0).build();
         BodySnapshot disabled = BodyProtobuf.fromMessage(message.toBuilder().setTissueStates(0, disabledState).build());
         assertFailure(disabled, MODULE_UNAVAILABLE, "测试组织伤了，这一式用不了");

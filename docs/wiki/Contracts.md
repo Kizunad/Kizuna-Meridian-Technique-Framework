@@ -733,8 +733,8 @@ Framework 活动提交，成功后才交付同刻世界效果。单笔组织/器
 | 情形 | 失败码 | 说明 |
 |---|---|---|
 | 境界不够 | `REALM_TOO_LOW` | 「境界不够：这一式要真炁，你现在是游炁」 |
-| 经脉未开 | `MERIDIAN_NOT_OPENED` | 「经脉未通：左肺经、右肺经，还要开通 1 条」，数目为槽位下限减去可用条数 |
-| 经脉断了 | `MODULE_UNAVAILABLE` | 「左肺经已断，这一式用不了」 |
+| 经脉未开 | `MERIDIAN_NOT_OPENED` | 只说这一槽要用的经脉，不报条数。要某一类里任意几条的，全没通写「这一式要用到手臂经脉，你的手臂经脉都还没通」，通了一部分写「……你眼下只通了左手太阴肺经，其余的还没通」；匹配的每条都要用、或槽位没有唯一标签的，点名「这一式要用到的左手太阴肺经还没通」 |
+| 经脉断了 | `MODULE_UNAVAILABLE` | 「左手太阴肺经已断，这一式用不了」 |
 | 器官或组织 HP 为零、所在部位 HP 为零 | `MODULE_UNAVAILABLE` | 「左肺、右肺都伤了，这一式用不了」，只有一处时写「伤了」 |
 | 组织疲劳达到上限 | `MODULE_UNAVAILABLE` | 「左肱二头肌力竭」 |
 | 组织可用力量低于槽位下限 | `INSUFFICIENT_CAPABILITY` | 「左肱二头肌力量不够」 |
@@ -745,6 +745,13 @@ Framework 活动提交，成功后才交付同刻世界效果。单笔组织/器
 
 同一槽位里有多种不可用原因时，按排序后第一个不可用候选的原因，列出同一原因的全部部位。
 器官余力在起手时用 Framework `OrganCapabilities.workBudget` 预检，规则和活动提交相同，预检不过不扣任何费用。
+
+经脉没开、断了时，`BindingOutcome.refusal`、`CastOutcome.refusal` 另带同一句的可翻译写法 `RefusalText`：
+`key` 是语言键，`fallback` 是中文回落，`arguments` 依次填进 `%s`。经脉名的键是 `meridian_name.<经脉 ID>`，
+统称的键是 `meridian_tag.<命名空间>.<路径>`。Fabric 端用 `TechniqueRefusals.component` 转成组件，
+有 `refusal` 时动作栏和读卷提示都用它，`reason` 留给日志和不查语言的调用方。
+`TechniqueService.LearningDeniedException.refusal()` 给出学不成时的同一结构。
+
 其他失败仍用通用说明，例如冷却中「气息尚未平复」。
 
 ### 卷轴掉落

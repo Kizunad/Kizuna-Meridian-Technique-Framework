@@ -153,8 +153,10 @@ public final class TechniqueScrollItem extends Item {
             // 报卷名，不露资源 ID（走查 D6）。
             return Component.literal("请先学会前置卷：《").append(volumeName(exception.volumeId())).append("》");
         } catch (TechniqueService.BodyTemplateMismatchException
-                | TechniqueService.InnateLockedException | TechniqueService.LearningDeniedException exception) {
+                | TechniqueService.InnateLockedException exception) {
             return Component.literal(exception.getMessage());
+        } catch (TechniqueService.LearningDeniedException exception) {
+            return TechniqueRefusals.component(exception);
         } catch (TechniqueService.NoHostException exception) {
             return Component.literal("你还没有可用的身体，无法学习功法");
         } catch (RuntimeException exception) {

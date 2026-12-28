@@ -105,7 +105,7 @@ public final class TechniqueBinder {
                     .toList();
             List<String> selected = choose(body, definition, slot, usable, purpose);
             if (selected.size() < slot.getMinimumCount()) {
-                return missingSlot(slot, matching, selected.size());
+                return missingSlot(slot, matching);
             }
             BoundSlot bound = BoundSlot.newBuilder()
                     .setSlotId(slot.getId())
@@ -247,25 +247,43 @@ public final class TechniqueBinder {
         return candidates;
     }
 
-    private static BindingOutcome missingSlot(TechniqueSlot slot, List<Candidate> matching, int usable) {
+    private static BindingOutcome missingSlot(TechniqueSlot slot, List<Candidate> matching) {
         // 匹配了标签但不可用时，按首个不可用候选的问题列出同样问题的全部部位；没有匹配则说明缺哪类部位。
         Problem problem = matching.stream().map(Candidate::problem)
                 .filter(value -> value != Problem.NONE).findFirst().orElse(null);
         if (problem == null) {
             return failure(MISSING_MODULE, "这具身体没有这一式要用的" + moduleWord(slot.getModule()));
         }
+        if (slot.getModule() == ModuleKind.MERIDIAN) {
+            return blockedMeridians(slot, matching, problem);
+        }
         List<String> names = matching.stream().filter(candidate -> candidate.problem() == problem)
                 .map(candidate -> TechniqueScrollText.safeName(candidate.name(), "某处")).toList();
         String listed = TechniqueNames.list(names);
         String reason = switch (problem) {
-            case NOT_OPENED -> "经脉未通：" + listed + "，还要开通 " + (slot.getMinimumCount() - usable) + " 条";
-            case SEVERED -> listed + "已断，这一式用不了";
             case INJURED -> listed + (names.size() > 1 ? "都伤了" : "伤了") + "，这一式用不了";
             case EXHAUSTED -> listed + "力竭";
             case WEAK -> listed + "力量不够";
-            case NONE -> throw new IllegalStateException("可用候选不构成拒绝");
+            case NONE, NOT_OPENED, SEVERED -> throw new IllegalStateException("不是肌肉或器官的问题：" + problem);
         };
         return failure(problem.code, reason);
+    }
+
+    private static BindingOutcome blockedMeridians(TechniqueSlot slot, List<Candidate> matching, Problem problem) {
+        // 只说这一槽要用的经脉哪里走不通；同一句既写成中文原因，也带上语言键给客户端翻译。
+        var blocked = channels(matching, problem);
+        var line = problem == Problem.SEVERED ? TechniqueMeridianText.severed(blocked)
+                : TechniqueMeridianText.closed(slot, channels(matching, Problem.NONE), blocked);
+        return failure(problem.code, line.text()).toBuilder()
+                .setRefusal(TechniqueMeridianText.message(line))
+                .build();
+    }
+
+    private static List<TechniqueMeridianText.Channel> channels(List<Candidate> matching, Problem problem) {
+        // 按候选的稳定次序取同一种情形的经脉。
+        return matching.stream().filter(candidate -> candidate.problem() == problem)
+                .map(candidate -> new TechniqueMeridianText.Channel(candidate.id(), candidate.name()))
+                .toList();
     }
 
     private static String moduleWord(ModuleKind module) {

@@ -278,7 +278,8 @@ public class TechniqueCastingTest {
         BodySnapshot before = BodyProtobuf.fromMessage(message.toBuilder().setMeridianStates(0, state).build());
         var host = new MemoryHost(before);
         CastOutcome outcome = new TechniqueCasting(registry(definition())).cast(host, request(before, "closed"));
-        assertFailure(outcome, MERIDIAN_NOT_OPENED, "经脉未通");
+        assertFailure(outcome, MERIDIAN_NOT_OPENED, "这一式要用到的测试经脉还没通");
+        assertEquals("text.meridian_technique.refusal.meridian.named", outcome.getRefusal().getKey());
         assertEquals(before, host.current());
     }
 

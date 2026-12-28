@@ -134,7 +134,7 @@ public final class TechniqueCasting {
         BindingOutcome result = TechniqueBinder.bind(inspection.body(), definition,
                 hand, inspection.heldItems().getMainHandSide());
         if (!result.hasBinding()) {
-            throw TechniqueErrors.rejected(result.getFailure(), result.getReason());
+            throw TechniqueErrors.rejected(result);
         }
         LegRules legRules = book.map(TechniqueBook::getLegRules).orElse(LegRules.getDefaultInstance());
         ArmRules armRules = book.map(TechniqueBook::getArmRules).orElse(ArmRules.getDefaultInstance());
@@ -678,10 +678,13 @@ public final class TechniqueCasting {
 
     private static CastOutcome failure(String castId, TechniqueErrors.Rejected rejected) {
         // 拒绝已带具体说明时原样交给玩家，失败码仍供宿主区分。
-        return failure(castId, rejected.code).toBuilder()
+        var outcome = failure(castId, rejected.code).toBuilder()
                 .setReason(rejected.reason)
-                .setTranslationKey(rejected.translationKey)
-                .build();
+                .setTranslationKey(rejected.translationKey);
+        if (!rejected.refusal.getKey().isEmpty()) {
+            outcome.setRefusal(rejected.refusal);
+        }
+        return outcome.build();
     }
 
     private static CastOutcome hostFailure(String castId, TechniqueErrors.HostRejected exception) {

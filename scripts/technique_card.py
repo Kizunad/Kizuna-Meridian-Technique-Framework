@@ -190,6 +190,7 @@ class Volume:
     sources: list
     path: Path
     draw_pool: bool = False
+    sect_taught: bool = False
 
 
 @dataclass
@@ -215,6 +216,7 @@ class Book:
     backlash: dict = None  # 残本代价：{ route = "INJURY_ROUTE_MERIDIAN" }，每式写 caster_cost
     leg_rules: dict = None  # 有腿法式的拳掌书：{ require_grounded, base_damage, armor_damage, durability_cost }
     sound: dict = None  # 书级音效：{ volume, pitch, jitter }，见 SOUND_FIELDS
+    origin: str = ""  # 功法来路 ID，如 meridian_story:escort；空串不写，来路不详
 
     @property
     def inner(self):
@@ -257,7 +259,9 @@ def load_book(directory):
                 head["gametest"], head.get("humanoid", []), [], head.get("lore", ""),
                 head.get("weapon_items", []), head.get("strike_kind", ""), head.get("injury_kind", "CUTTING"), kind,
                 head.get("arm_rules"), head.get("playstyle", ""), head.get("backlash"), head.get("leg_rules"),
-                head.get("sound"))
+                head.get("sound"), head.get("origin", ""))
+    if book.origin and not re.fullmatch(r"[a-z0-9_.-]+:[a-z0-9_./-]+", book.origin):
+        raise CardError("book.toml 的 origin 应为 命名空间:路径")
     for path in sorted(directory.glob("*.card.toml")):
         book.volumes.append(load_volume(path))
     book.volumes.sort(key=lambda v: v.order)
@@ -303,8 +307,10 @@ def load_volume(path):
         form.family = data["family"]       # 兵器族的缺省（pipeline.toml [family.<族>]）按式取，见 family_rule
     if not isinstance(data.get("draw_pool", False), bool):
         raise CardError(f"{where} draw_pool 应为 true 或 false")
+    if not isinstance(data.get("sect_taught", False), bool):
+        raise CardError(f"{where} sect_taught 应为 true 或 false")
     return Volume(data["volume"], data["order"], data["realm"], data["tier"], data["family"], data.get("prerequisite"),
-                  forms, sources, path, data.get("draw_pool", False))
+                  forms, sources, path, data.get("draw_pool", False), data.get("sect_taught", False))
 
 
 # ── 规矩和回归表 ───────────────────────────────────────
@@ -1431,7 +1437,8 @@ def limb_definition(book, volume, form, clock, n, rules, text):
 def catalog(book, clocks, nums, rules, text):
     head = [f"# {GENERATED}", f"# 式卡：docs/cards/{book.id}/", "schema_version: 1", f'namespace: "{book.namespace}"',
             'binding_template_groups: "human:humanoid"', "", "books {", f'  id: "{book.full(book.id)}"',
-            f"  display_name: {json.dumps(text.get(f'book.{book.namespace}.{book.id}', PLACEHOLDER), ensure_ascii=False)}"]
+            f"  display_name: {json.dumps(text.get(f'book.{book.namespace}.{book.id}', PLACEHOLDER), ensure_ascii=False)}",
+            *([f'  origin: "{book.origin}"'] if book.origin else [])]
     if book.inner:
         head += ["}", ""]  # 内功书不握兵器：同唤魔者《五脏诀》，书上不写 held_item_rules
     elif book.fist:
@@ -1465,6 +1472,7 @@ def catalog(book, clocks, nums, rules, text):
     for volume in book.volumes:
         title = text.get(f"item.{book.namespace}.{volume.id}_scroll", PLACEHOLDER)
         body += ["volumes {", f'  id: "{book.full(volume.id)}"', *(["  draw_pool: true"] if volume.draw_pool else []),
+                 *(["  sect_taught: true"] if volume.sect_taught else []),
                  f'  book_id: "{book.full(book.id)}"',
                  f"  display_name: {json.dumps(title, ensure_ascii=False)}"]
         if volume.prerequisite:

@@ -257,6 +257,11 @@ public final class TechniqueRegistry {
         return groups.volumes.values().stream().sorted(Comparator.comparing(TechniqueVolume::getId)).toList();
     }
 
+    /** 这一式出自哪家：所属书声明的来路；没入书或没写来路为空。 */
+    public Optional<String> originOf(TechniqueReference reference) {
+        return bookOf(reference).map(TechniqueBook::getOrigin).filter(origin -> !origin.isEmpty());
+    }
+
     public Optional<TechniqueBook> bookOf(TechniqueReference reference) {
         // 精确式版本所属卷确定书级规则，未分组的既有功法不要求持物。
         String volumeId = groups.membership.get(reference);

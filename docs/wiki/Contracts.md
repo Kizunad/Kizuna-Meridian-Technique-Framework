@@ -774,6 +774,16 @@ Fabric 端用 `LootTableEvents.MODIFY` 只往该实体自带的掉落表（`Enti
 `UNAVAILABLE`（没有宿主、宿主拒绝查询、卷不存在或模板不符）。它和正式学习走同一套检查，答 `LEARNABLE` 之后紧接着
 `learn` 不会因为这些条件被拒。
 
+### 来路与亲授
+
+`TechniqueBook.origin=12` 写这部书出自哪家（`namespace:path`，如 `meridian_story:baiwei`），空串是来路不详；
+`TechniqueRegistry.originOf(引用)` 按式查。来路只供剧情和人物认功夫，不影响学习、施放和结算。
+
+`TechniqueVolume.sect_taught=9` 写 true 的卷只由师门亲授：随机卖卷、送卷的来源要跳过它，不能同时标 `draw_pool`。
+已经得到的卷轴照常能读。
+
+`TechniqueScrollItem.READ` 在玩家读卷学会之后交出读掉的那一份物品（带组件），附属据此认出抄本是谁的。
+
 ### 状态提示
 
 鼠标指向背包里带组织修正的状态图标时，客户端按目录和原版剩余时间出说明，不读身体。

@@ -36,6 +36,7 @@
 | `refusal_key` | 没拿兵器时的拒绝提示语言键（沿用仓里已有的） |
 | `handed_prefix` | 剪辑的手别前缀，如 `meridian_story:taiji_`；必须已在人体仓 `HANDED_PRESENTATIONS` 里，否则副手出招播主手剪辑（`verify` 会查） |
 | `catalog` | 目录文件，缺省 `data/<命名空间>/<书>.txtpb` |
+| `origin` | 功法来路 ID，如 `meridian_story:escort`，写进目录 `TechniqueBook.origin`；缺省不写，来路不详 |
 | `lore` | 给 Gemini 的书况一段话：题材、剑意、和哪部书区分、能不能用传统式名 |
 | `humanoid` | 学卷表：`{ species, tier = "wandering_qi"/"true_qi", volume, chance }` 的数组；同物种同档里前置卷写在前面。加 `with_prerequisites = true` 的卷，抽中的人连前置卷一起会 |
 | `sound` | 书级音效 `{ volume, pitch, jitter }`：写了就每式在出手那一刻（内功在起式）放自己的声音事件 `<命名空间>:technique.<式>`，锚在施放者。事件要在内容仓 `assets/<命名空间>/sounds.json` 登记，没登记 `check` 报错。不写不出音效 |
@@ -53,6 +54,7 @@
 | `family` | 兵器族：单手快兵、重兵、拳掌、腿、守、弓弩、内功（以后加长兵）。式型在这一族没有动作就报错 |
 | `prerequisite` | 本书前置卷 |
 | `draw_pool` | `true` 时这一卷进抽签池（见 Contracts「抽签池」）；缺省不进，剧情独占的卷不写 |
+| `sect_taught` | `true` 时这一卷只由师门亲授（见 Contracts「来路与亲授」），不能同时写 `draw_pool` |
 | `sources` | 来源，**至少两条**（orch 12-03）。`{ kind = "drop", entity, chance, note }` 写进目录 `scroll_drops`；`{ kind = "tag", tag, note }` 把卷轴放进按物品标签取卷的池子（如路边伤者 `meridian_story:roadside_scrolls`）；其它 kind 只记 note，由接线步手接 |
 
 ### 每式一节 `[[forms]]`

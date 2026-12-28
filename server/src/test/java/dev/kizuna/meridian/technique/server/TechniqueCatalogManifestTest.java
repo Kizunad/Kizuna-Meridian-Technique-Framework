@@ -114,6 +114,25 @@ public final class TechniqueCatalogManifestTest {
     }
 
     @Test
+    public void originFollowsTheBookAndSectTaughtStaysOutOfTheDrawPool() {
+        // 来路写在书上、按式查得到；没写为空，写坏的拒绝；亲授的卷不能同时进抽签池。
+        TechniqueCatalog catalog = groupedCatalog();
+        var form = TechniqueRegistry.reference(catalog.getDefinitions(0));
+        var plain = new TechniqueCatalogs();
+        plain.register(SOURCE, addons(), catalog);
+        assertTrue(plain.build().originOf(form).isEmpty());
+        TechniqueBook book = catalog.getBooks(0).toBuilder().setOrigin("sample:hall").build();
+        TechniqueVolume taught = catalog.getVolumes(0).toBuilder().setSectTaught(true).build();
+        var marked = new TechniqueCatalogs();
+        marked.register(SOURCE, addons(), catalog.toBuilder().setBooks(0, book).setVolumes(0, taught).build());
+        assertEquals("sample:hall", marked.build().originOf(form).orElseThrow());
+        assertRejected(catalog.toBuilder().setBooks(0, book.toBuilder().setOrigin("Bad Origin")).build(),
+                "books[0]", "book.origin");
+        assertRejected(catalog.toBuilder().setVolumes(0, taught.toBuilder().setDrawPool(true)).build(),
+                "volumes[0]", "sect_taught");
+    }
+
+    @Test
     public void scrollDropsNeedValidDistinctEntitiesAndChanceWithinOne() {
         // 掉落声明定位到卷和条目：实体须是 namespace:path、同卷不重复，概率在 (0, 1]，至多 16 项。
         TechniqueCatalog catalog = groupedCatalog();

@@ -63,6 +63,9 @@ final class TechniqueGroups {
                 if (book.hasHeadRules()) {
                     TechniqueHeadRules.validate(book.getHeadRules());
                 }
+                if (!book.getOrigin().isEmpty()) {
+                    TechniqueValues.id(book.getOrigin(), "book.origin");
+                }
                 validateName(book.getDisplayName());
                 index.put(id, book);
                 validateCount(index.size());
@@ -83,6 +86,9 @@ final class TechniqueGroups {
             try {
                 validateIdentity(source, id, identities, location);
                 validateName(volume.getDisplayName());
+                if (volume.getSectTaught() && volume.getDrawPool()) {
+                    throw TechniqueErrors.invalid("sect_taught", "师门亲授的卷不能进抽签池");
+                }
                 index.put(id, volume);
                 validateCount(index.size());
             } catch (IllegalArgumentException exception) {

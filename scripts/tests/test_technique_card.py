@@ -195,6 +195,17 @@ class GeneratorTest(unittest.TestCase):
         # Framework 扇区朝向 (-sin, cos)，enemy 的 right 取 x 负向：打身侧（facing 90）的目标要放在 +sin 那边，12-04 放反过。
         self.assertIn("enemy(test, player, Math.sin(radians) * reach", java)
 
+    def test_origin_and_sect_taught_are_optional_and_reach_the_catalog(self):
+        book = tc.Book(Path("."), Path("."), "s", "b", "", "", "", [], {}, [], [], kind="inner", origin="s:hall")
+        book.volumes = [tc.Volume("v", 1, "凡人", "快兵", "内功", None, [], [], Path("."), sect_taught=True)]
+        written = tc.catalog(book, {}, {}, {}, {})
+        self.assertIn('  origin: "s:hall"\n', written)
+        self.assertIn("  sect_taught: true\n", written)
+        book.origin, book.volumes[0].sect_taught = "", False
+        plain = tc.catalog(book, {}, {}, {}, {})
+        self.assertNotIn("origin", plain)
+        self.assertNotIn("sect_taught", plain)
+
     def test_side_forms_say_which_side_the_off_hand_hits(self):
         # 打身侧的式：副手缺省打另一侧，两手同侧的写 mirror = false；左右手各出一条用例。打身前的写 mirror 报错。
         path = self.book / "demo_upper.card.toml"

@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -32,7 +34,20 @@ public final class TechniqueScrollItem extends Item {
     private static final Logger LOG = LoggerFactory.getLogger("meridian_technique/scroll");
     private static final String WORKSPACE_KEY = "key.kizuna_inventory_ui.workspace";
     private static final String STANCE_KEY = "key.meridian_combat.stance";
+    /** 有人读一卷并学会了：交出读掉的那一份（带着它的物品组件），附属据此认出抄本是谁的。 */
+    public static final Event<ReadCallback> READ = EventFactory.createArrayBacked(ReadCallback.class,
+            callbacks -> (reader, scroll) -> {
+                for (ReadCallback callback : callbacks) {
+                    callback.onRead(reader, scroll);
+                }
+            });
     private final TechniqueScrollCatalog.Scroll scroll;
+
+    /** 服务端线程上、学会并扣掉卷轴之后调用；没学成、已经全会的不调用。 */
+    @FunctionalInterface
+    public interface ReadCallback {
+        void onRead(ServerPlayer reader, ItemStack scroll);
+    }
 
     TechniqueScrollItem(TechniqueScrollCatalog.Scroll scroll, ResourceKey<Item> key) {
         // 沿用原版默认叠放数量，单次学习只消耗一件；注册键决定语言键，与 1.20.1 的默认键相同。
@@ -103,12 +118,14 @@ public final class TechniqueScrollItem extends Item {
             serverPlayer.sendOverlayMessage(rejection);
             return InteractionResult.FAIL;
         }
+        ItemStack read = stack.copyWithCount(1);
         if (!serverPlayer.getAbilities().instabuild) {
             stack.shrink(1);
         }
         Component message = Component.literal("学会《" + scroll.displayName() + "》：").append(techniqueNames());
         serverPlayer.sendOverlayMessage(message);
         TechniqueLearned.announce(serverPlayer, scroll.volume().getId());
+        READ.invoker().onRead(serverPlayer, read);
         // 学会的进度奖励可能已把东西放进读空的这一格；原版把读空的卷轴当成手上的结果并清手，会连它一起清掉，
         // 所以报手上此刻的东西。
         return InteractionResult.CONSUME.heldItemTransformedTo(player.getItemInHand(hand));

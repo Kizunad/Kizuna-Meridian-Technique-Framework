@@ -113,6 +113,31 @@ public final class TechniqueScrollGameTest {
     }
 
     @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void readingAScrollHandsOverTheVeryCopyThatWasRead(GameTestHelper context) {
+        // 学会才报一次，交出的那一份带着原来的组件；重复使用没学成，不再报。
+        Prepared prepared = prepare(context, GameType.SURVIVAL);
+        ServerPlayer player = prepared.player();
+        List<ItemStack> read = new ArrayList<>();
+        TechniqueScrollItem.READ.register((reader, copy) -> {
+            if (reader == player) {
+                read.add(copy);
+            }
+        });
+        ItemStack stack = scroll(BASIC);
+        stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("抄本"));
+        try {
+            context.assertTrue(consumed(use(player, stack)), "没学会这一卷");
+            use(player, stack);
+            context.assertTrue(read.size() == 1, "读卷事件次数 " + read.size());
+            context.assertTrue(read.getFirst().getCount() == 1
+                    && read.getFirst().getHoverName().getString().equals("抄本"), "交出的不是读掉的那一份");
+        } finally {
+            release(player);
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
     public void scrollTooltipTellsHowToLearn(GameTestHelper context) {
         // 物品提示最后一行写怎么学、学了卷轴会不会没。
         List<Component> lines = tooltip(scroll(BASIC));
